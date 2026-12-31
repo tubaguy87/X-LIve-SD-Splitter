@@ -48,8 +48,11 @@ namespace X_Live_SD_Splitter
             this.frames = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.fileList = new System.Windows.Forms.ListBox();
             this.toolbarPanel = new System.Windows.Forms.Panel();
-            this.lblBufferSeconds = new System.Windows.Forms.Label();
-            this.bufferSeconds = new System.Windows.Forms.NumericUpDown();
+            this.lblProjectExport = new System.Windows.Forms.Label();
+            this.cmbProjectExport = new System.Windows.Forms.ComboBox();
+            this.lblSessionMode = new System.Windows.Forms.Label();
+            this.cmbSessionMode = new System.Windows.Forms.ComboBox();
+            this.chkStereoPairs = new System.Windows.Forms.CheckBox();
             this.summaryTextBox = new System.Windows.Forms.TextBox();
             this.btnProcess = new System.Windows.Forms.Button();
             this.btnValidate = new System.Windows.Forms.Button();
@@ -64,7 +67,6 @@ namespace X_Live_SD_Splitter
             this.channelPanel.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.gridSdCards)).BeginInit();
             this.toolbarPanel.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.bufferSeconds)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.splitFilesAndLog)).BeginInit();
             this.splitFilesAndLog.Panel1.SuspendLayout();
             this.splitFilesAndLog.Panel2.SuspendLayout();
@@ -98,6 +100,7 @@ namespace X_Live_SD_Splitter
             this.channelList.Size = new System.Drawing.Size(196, 428);
             this.channelList.TabIndex = 3;
             this.channelList.DoubleClick += new System.EventHandler(this.channelList_DoubleClick);
+            this.channelList.KeyDown += new System.Windows.Forms.KeyEventHandler(this.channelList_KeyDown);
             // 
             // presetCombo
             // 
@@ -157,6 +160,7 @@ namespace X_Live_SD_Splitter
             this.gridSdCards.AllowUserToAddRows = false;
             this.gridSdCards.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
+            this.gridSdCards.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
             this.gridSdCards.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             this.gridSdCards.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] {
             this.card,
@@ -167,10 +171,11 @@ namespace X_Live_SD_Splitter
             this.length,
             this.path,
             this.frames});
-            this.gridSdCards.Location = new System.Drawing.Point(0, 87);
+            this.gridSdCards.Location = new System.Drawing.Point(0, 89);
             this.gridSdCards.Name = "gridSdCards";
             this.gridSdCards.ReadOnly = true;
-            this.gridSdCards.Size = new System.Drawing.Size(844, 125);
+            this.gridSdCards.RowHeadersVisible = false;
+            this.gridSdCards.Size = new System.Drawing.Size(844, 121);
             this.gridSdCards.TabIndex = 2;
             this.gridSdCards.RowsAdded += new System.Windows.Forms.DataGridViewRowsAddedEventHandler(this.gridSdCards_RowsAdded);
             this.gridSdCards.RowsRemoved += new System.Windows.Forms.DataGridViewRowsRemovedEventHandler(this.gridSdCards_RowsRemoved);
@@ -180,48 +185,56 @@ namespace X_Live_SD_Splitter
             // 
             // card
             // 
+            this.card.FillWeight = 45F;
             this.card.HeaderText = "Card";
             this.card.Name = "card";
             this.card.ReadOnly = true;
             // 
             // timeStamp
             // 
+            this.timeStamp.FillWeight = 125F;
             this.timeStamp.HeaderText = "Time Stamp";
             this.timeStamp.Name = "timeStamp";
             this.timeStamp.ReadOnly = true;
             // 
             // channels
             // 
+            this.channels.FillWeight = 60F;
             this.channels.HeaderText = "Channels";
             this.channels.Name = "channels";
             this.channels.ReadOnly = true;
             // 
             // bitRate
             // 
+            this.bitRate.FillWeight = 65F;
             this.bitRate.HeaderText = "Bit Rate";
             this.bitRate.Name = "bitRate";
             this.bitRate.ReadOnly = true;
             // 
             // fileCount
             // 
+            this.fileCount.FillWeight = 45F;
             this.fileCount.HeaderText = "Files";
             this.fileCount.Name = "fileCount";
             this.fileCount.ReadOnly = true;
             // 
             // length
             // 
+            this.length.FillWeight = 75F;
             this.length.HeaderText = "Length";
             this.length.Name = "length";
             this.length.ReadOnly = true;
             // 
             // path
             // 
+            this.path.FillWeight = 175F;
             this.path.HeaderText = "Path";
             this.path.Name = "path";
             this.path.ReadOnly = true;
             // 
             // frames
             // 
+            this.frames.FillWeight = 85F;
             this.frames.HeaderText = "Frames";
             this.frames.Name = "frames";
             this.frames.ReadOnly = true;
@@ -239,8 +252,11 @@ namespace X_Live_SD_Splitter
             // 
             this.toolbarPanel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.toolbarPanel.Controls.Add(this.lblBufferSeconds);
-            this.toolbarPanel.Controls.Add(this.bufferSeconds);
+            this.toolbarPanel.Controls.Add(this.chkStereoPairs);
+            this.toolbarPanel.Controls.Add(this.cmbSessionMode);
+            this.toolbarPanel.Controls.Add(this.lblSessionMode);
+            this.toolbarPanel.Controls.Add(this.cmbProjectExport);
+            this.toolbarPanel.Controls.Add(this.lblProjectExport);
             this.toolbarPanel.Controls.Add(this.summaryTextBox);
             this.toolbarPanel.Controls.Add(this.btnProcess);
             this.toolbarPanel.Controls.Add(this.btnValidate);
@@ -251,33 +267,60 @@ namespace X_Live_SD_Splitter
             this.toolbarPanel.Size = new System.Drawing.Size(844, 89);
             this.toolbarPanel.TabIndex = 7;
             // 
-            // lblBufferSeconds
+            // lblProjectExport
             // 
-            this.lblBufferSeconds.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.lblBufferSeconds.AutoSize = true;
-            this.lblBufferSeconds.Location = new System.Drawing.Point(511, 52);
-            this.lblBufferSeconds.Name = "lblBufferSeconds";
-            this.lblBufferSeconds.Size = new System.Drawing.Size(80, 13);
-            this.lblBufferSeconds.TabIndex = 12;
-            this.lblBufferSeconds.Text = "Buffer Seconds";
+            this.lblProjectExport.AutoSize = true;
+            this.lblProjectExport.Location = new System.Drawing.Point(104, 51);
+            this.lblProjectExport.Name = "lblProjectExport";
+            this.lblProjectExport.Size = new System.Drawing.Size(43, 13);
+            this.lblProjectExport.TabIndex = 14;
+            this.lblProjectExport.Text = "Project:";
             // 
-            // bufferSeconds
+            // cmbProjectExport
             // 
-            this.bufferSeconds.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.bufferSeconds.Location = new System.Drawing.Point(597, 49);
-            this.bufferSeconds.Minimum = new decimal(new int[] {
-            1,
-            0,
-            0,
-            0});
-            this.bufferSeconds.Name = "bufferSeconds";
-            this.bufferSeconds.Size = new System.Drawing.Size(38, 20);
-            this.bufferSeconds.TabIndex = 11;
-            this.bufferSeconds.Value = new decimal(new int[] {
-            10,
-            0,
-            0,
-            0});
+            this.cmbProjectExport.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cmbProjectExport.FormattingEnabled = true;
+            this.cmbProjectExport.Items.AddRange(new object[] {
+            "None",
+            "Reaper (.rpp)",
+            "FCPXML (.fcpxml)",
+            "Ardour (.ardour)"});
+            this.cmbProjectExport.Location = new System.Drawing.Point(148, 48);
+            this.cmbProjectExport.Name = "cmbProjectExport";
+            this.cmbProjectExport.Size = new System.Drawing.Size(120, 21);
+            this.cmbProjectExport.TabIndex = 15;
+            // 
+            // lblSessionMode
+            // 
+            this.lblSessionMode.AutoSize = true;
+            this.lblSessionMode.Location = new System.Drawing.Point(278, 51);
+            this.lblSessionMode.Name = "lblSessionMode";
+            this.lblSessionMode.Size = new System.Drawing.Size(53, 13);
+            this.lblSessionMode.TabIndex = 16;
+            this.lblSessionMode.Text = "Sessions:";
+            // 
+            // cmbSessionMode
+            // 
+            this.cmbSessionMode.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cmbSessionMode.FormattingEnabled = true;
+            this.cmbSessionMode.Items.AddRange(new object[] {
+            "Combine (here)",
+            "Combine (subfolder)",
+            "Separate folders"});
+            this.cmbSessionMode.Location = new System.Drawing.Point(333, 48);
+            this.cmbSessionMode.Name = "cmbSessionMode";
+            this.cmbSessionMode.Size = new System.Drawing.Size(130, 21);
+            this.cmbSessionMode.TabIndex = 17;
+            // 
+            // chkStereoPairs
+            // 
+            this.chkStereoPairs.AutoSize = true;
+            this.chkStereoPairs.Location = new System.Drawing.Point(476, 51);
+            this.chkStereoPairs.Name = "chkStereoPairs";
+            this.chkStereoPairs.Size = new System.Drawing.Size(113, 17);
+            this.chkStereoPairs.TabIndex = 18;
+            this.chkStereoPairs.Text = "Combine L/R Pairs";
+            this.chkStereoPairs.UseVisualStyleBackColor = true;
             // 
             // summaryTextBox
             // 
@@ -418,7 +461,6 @@ namespace X_Live_SD_Splitter
             ((System.ComponentModel.ISupportInitialize)(this.gridSdCards)).EndInit();
             this.toolbarPanel.ResumeLayout(false);
             this.toolbarPanel.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.bufferSeconds)).EndInit();
             this.splitFilesAndLog.Panel1.ResumeLayout(false);
             this.splitFilesAndLog.Panel2.ResumeLayout(false);
             this.splitFilesAndLog.Panel2.PerformLayout();
@@ -460,8 +502,11 @@ namespace X_Live_SD_Splitter
         private System.Windows.Forms.Button btnClearAllChannels;
         private System.Windows.Forms.Button btnCheckAllChannels;
         private System.Windows.Forms.SplitContainer splitFilesAndLog;
-        private System.Windows.Forms.Label lblBufferSeconds;
-        private System.Windows.Forms.NumericUpDown bufferSeconds;
+        private System.Windows.Forms.Label lblProjectExport;
+        private System.Windows.Forms.ComboBox cmbProjectExport;
+        private System.Windows.Forms.Label lblSessionMode;
+        private System.Windows.Forms.ComboBox cmbSessionMode;
+        private System.Windows.Forms.CheckBox chkStereoPairs;
         private System.Windows.Forms.Panel presetPanel;
     }
 }
