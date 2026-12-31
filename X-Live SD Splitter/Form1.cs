@@ -21,6 +21,22 @@ namespace X_Live_SD_Splitter
             cmbProjectExport.SelectedIndex = 1; // Default: Reaper (.rpp)
             cmbSessionMode.SelectedIndex = 1;   // Default: Combine (subfolder)
             RefreshPresetList();
+            EnableDropRecursive(this);
+        }
+
+        private void EnableDropRecursive(Control root)
+        {
+            if (root == null) return;
+            if (root != gridSdCards)
+            {
+                root.AllowDrop = true;
+                root.DragEnter += gridSdCards_DragEnter;
+                root.DragDrop += gridSdCards_DragDrop;
+            }
+            foreach (Control child in root.Controls)
+            {
+                EnableDropRecursive(child);
+            }
         }
 
         private static string GetAppDataDirectory()
@@ -476,13 +492,13 @@ namespace X_Live_SD_Splitter
 
         private void gridSdCards_DragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (gridSdCards.Enabled && e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
         }
 
         private void gridSdCards_DragDrop(object sender, DragEventArgs e)
         {
-            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (!gridSdCards.Enabled || !e.Data.GetDataPresent(DataFormats.FileDrop))
                 return;
             string[] paths = (string[])e.Data.GetData(DataFormats.FileDrop);
             var existingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
