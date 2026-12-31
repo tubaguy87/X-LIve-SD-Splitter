@@ -6,9 +6,21 @@ namespace X_Live_SD_Splitter
 {
     public partial class progressForm : Form
     {
+        public event EventHandler CancelRequested;
+
         public progressForm()
         {
             InitializeComponent();
+        }
+
+        public void ResetForRun()
+        {
+            btnCancel.Enabled = true;
+            btnCancel.Text = "Cancel";
+            progressBarCurrentFile.Value = progressBarCurrentFile.Minimum;
+            progressBarOverall.Value = progressBarOverall.Minimum;
+            lblCurrentFileProgress.Text = "Starting...";
+            lblOverallProgress.Text = "";
         }
 
         private static void SetBarValue(ProgressBar bar, int value)
@@ -61,6 +73,15 @@ namespace X_Live_SD_Splitter
         private void btnHide_Click(object sender, EventArgs e)
         {
             this.Hide();
+        }
+
+        private void btnCancel_Click(object sender, EventArgs e)
+        {
+            btnCancel.Enabled = false;
+            btnCancel.Text = "Cancelling...";
+            var handler = CancelRequested;
+            if (handler != null)
+                handler(this, EventArgs.Empty);
         }
     }
 }

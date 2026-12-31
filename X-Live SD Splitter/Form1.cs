@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Threading;
 using System.Windows.Forms;
 
 namespace X_Live_SD_Splitter
@@ -16,15 +16,63 @@ namespace X_Live_SD_Splitter
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             DateTime buildTime = new DateTime(2000, 1, 1).AddDays(version.Build).AddSeconds(version.Revision * 2);
             Text = string.Format("XLive SD Splitter  v{0}.{1}.{2}-{3} ({4:yyyy-MM-dd HH:mm})", version.Major, version.Minor, version.Build, version.Revision, buildTime);
+            LoadLastDirectories(out lastCardDir, out lastOutputDir);
             RefreshPresetList();
+        }
+
+        private static string GetAppDataDirectory()
+        {
+            string dir = Path.Combine(Application.UserAppDataPath, "XLive SD Splitter");
+            if (!Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+            return dir;
         }
 
         private static string GetPresetDirectory()
         {
-            string dir = Path.Combine(Application.UserAppDataPath, "XLive SD Splitter", "ChannelPresets");
+            string dir = Path.Combine(GetAppDataDirectory(), "ChannelPresets");
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
             return dir;
+        }
+
+        private static string GetLastDirsFilePath()
+        {
+            return Path.Combine(GetAppDataDirectory(), "lastdirs.txt");
+        }
+
+        private static void LoadLastDirectories(out string lastCardDir, out string lastOutputDir)
+        {
+            lastCardDir = null;
+            lastOutputDir = null;
+            try
+            {
+                string file = GetLastDirsFilePath();
+                if (!File.Exists(file)) return;
+                string[] lines = File.ReadAllLines(file);
+                if (lines.Length > 0 && Directory.Exists(lines[0]))
+                    lastCardDir = lines[0];
+                if (lines.Length > 1 && Directory.Exists(lines[1]))
+                    lastOutputDir = lines[1];
+            }
+            catch
+            {
+            }
+        }
+
+        private static void SaveLastDirectories(string lastCardDir, string lastOutputDir)
+        {
+            try
+            {
+                File.WriteAllLines(GetLastDirsFilePath(), new string[]
+                {
+                    lastCardDir ?? "",
+                    lastOutputDir ?? ""
+                });
+            }
+            catch
+            {
+            }
         }
 
         private void RefreshPresetList()
@@ -244,11 +292,14 @@ namespace X_Live_SD_Splitter
             public uint SampleRate { get; set; }
             public int ChannelCount { get; set; }
             public uint TotalFrames { get; set; }
+            public bool OverwriteExisting { get; set; }
         }
 
         BackgroundWorker bw;
         private progressForm pf = new progressForm();
         private delegate void ObjectDelegate(object obj);
+        private string lastCardDir;
+        private string lastOutputDir;
         public static string Hexify(int x)
         {
             return x >= 0 ? x.ToString("X2") : "";
@@ -261,12 +312,53 @@ namespace X_Live_SD_Splitter
         private void btnAddCard_Click(object sender, EventArgs e)
         {
             isValidated = false;
+            if (!string.IsNullOrEmpty(lastCardDir) && Directory.Exists(lastCardDir))
+                sdCardOpener.InitialDirectory = lastCardDir;
             if (sdCardOpener.ShowDialog() != DialogResult.OK)
                 return;
-            if (!AddCardFromFile(sdCardOpener.FileName))
+            if (AddCardFromFile(sdCardOpener.FileName))
+            {
+                lastCardDir = Path.GetDirectoryName(sdCardOpener.FileName);
+                SaveLastDirectories(lastCardDir, lastOutputDir);
+            }
+            else
             {
                 MessageBox.Show("Could not read session header from:\n" + sdCardOpener.FileName, "Add Card", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private void btnRemoveCard_Click(object sender, EventArgs e)
+        {
+            RemoveSelectedCards();
+        }
+
+        private void gridSdCards_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Delete && gridSdCards.Enabled)
+            {
+                RemoveSelectedCards();
+                e.Handled = true;
+            }
+        }
+
+        private void RemoveSelectedCards()
+        {
+            if (gridSdCards.SelectedRows.Count == 0)
+            {
+                if (gridSdCards.CurrentRow != null)
+                    gridSdCards.Rows.Remove(gridSdCards.CurrentRow);
+            }
+            else
+            {
+                var toRemove = new List<DataGridViewRow>();
+                foreach (DataGridViewRow row in gridSdCards.SelectedRows)
+                    toRemove.Add(row);
+                foreach (DataGridViewRow row in toRemove)
+                    gridSdCards.Rows.Remove(row);
+            }
+            for (int i = 0; i < gridSdCards.Rows.Count; i++)
+                gridSdCards.Rows[i].Cells[0].Value = "SD" + i;
+            isValidated = false;
         }
 
         private static string FormatSessionTimestamp(uint fatDateTime)
@@ -339,14 +431,27 @@ namespace X_Live_SD_Splitter
             foreach (string path in paths)
             {
                 if (string.IsNullOrWhiteSpace(path)) continue;
+                string targetFile = null;
                 if (File.Exists(path) && string.Equals(Path.GetExtension(path), ".bin", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (AddCardFromFile(path))
-                        added++;
+                    targetFile = path;
+                }
+                else if (Directory.Exists(path))
+                {
+                    string candidate = Path.Combine(path, "SE_LOG.BIN");
+                    if (File.Exists(candidate))
+                        targetFile = candidate;
+                }
+                if (targetFile != null && AddCardFromFile(targetFile))
+                {
+                    added++;
+                    lastCardDir = Path.GetDirectoryName(targetFile);
                 }
             }
+            if (added > 0)
+                SaveLastDirectories(lastCardDir, lastOutputDir);
             if (added > 0 && added < paths.Length)
-                MessageBox.Show(string.Format("Added {0} card(s). Some files were skipped (not .bin or invalid).", added), "Drag and drop", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(string.Format("Added {0} card(s). Some items were skipped (not .bin or missing SE_LOG.BIN).", added), "Drag and drop", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
 
@@ -438,22 +543,44 @@ namespace X_Live_SD_Splitter
                 MessageBox.Show("Total output size per channel exceeds the 4 GB standard WAV limit.", "Output Too Large", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
+            if (!string.IsNullOrEmpty(lastOutputDir) && Directory.Exists(lastOutputDir))
+                outputFolderOpener.SelectedPath = lastOutputDir;
             if (outputFolderOpener.ShowDialog() != DialogResult.OK)
                 return;
             string p = outputFolderOpener.SelectedPath;
-            ObjectDelegate del = new ObjectDelegate(writeLog);
-            del.Invoke(DateTime.Now + " Saving to " + p);
+            lastOutputDir = p;
+            SaveLastDirectories(lastCardDir, lastOutputDir);
 
             var selectedChannels = new List<ChannelTarget>(channelList.CheckedIndices.Count);
+            int existingCount = 0;
             foreach (int cl in channelList.CheckedIndices)
             {
                 string rawName = channelList.Items[cl].ToString();
+                string fileName = SanitizeFileName(rawName, "Channel " + (cl + 1).ToString("D2")) + ".wav";
+                if (File.Exists(Path.Combine(p, fileName)))
+                    existingCount++;
                 selectedChannels.Add(new ChannelTarget
                 {
                     Index = cl,
-                    FileName = SanitizeFileName(rawName, "Channel " + (cl + 1).ToString("D2")) + ".wav"
+                    FileName = fileName
                 });
             }
+
+            bool overwriteExisting = false;
+            if (existingCount > 0)
+            {
+                var choice = MessageBox.Show(
+                    string.Format("{0} output file(s) already exist in:\n{1}\n\nYes: Overwrite existing files\nNo: Skip existing files\nCancel: Abort", existingCount, p),
+                    "Existing Files Found",
+                    MessageBoxButtons.YesNoCancel,
+                    MessageBoxIcon.Question);
+                if (choice == DialogResult.Cancel)
+                    return;
+                overwriteExisting = (choice == DialogResult.Yes);
+            }
+
+            ObjectDelegate del = new ObjectDelegate(writeLog);
+            del.Invoke(DateTime.Now + " Saving to " + p);
 
             var files = new string[fileList.Items.Count];
             for (int i = 0; i < fileList.Items.Count; i++)
@@ -467,24 +594,37 @@ namespace X_Live_SD_Splitter
                 BufferSeconds = (int)bufferSeconds.Value,
                 SampleRate = bitRate1,
                 ChannelCount = channels1,
-                TotalFrames = totalFrames
+                TotalFrames = totalFrames,
+                OverwriteExisting = overwriteExisting
             };
 
             bw = new BackgroundWorker();
             bw.WorkerReportsProgress = true;
+            bw.WorkerSupportsCancellation = true;
             bw.RunWorkerCompleted += Bw_RunWorkerCompleted;
             bw.ProgressChanged += Bw_Update1;
             bw.DoWork += (obj, e) => DoIt(obj, e, job, del);
 
             btnAddCard.Enabled = false;
+            btnRemoveCard.Enabled = false;
             btnValidate.Enabled = false;
             btnProcess.Enabled = false;
             btnCheckAllChannels.Enabled = false;
             btnClearAllChannels.Enabled = false;
+            gridSdCards.Enabled = false;
             if (pf.IsDisposed)
                 pf = new progressForm();
+            pf.CancelRequested -= Pf_CancelRequested;
+            pf.CancelRequested += Pf_CancelRequested;
+            pf.ResetForRun();
             pf.Show();
             bw.RunWorkerAsync();
+        }
+
+        private void Pf_CancelRequested(object sender, EventArgs e)
+        {
+            if (bw != null && bw.IsBusy)
+                bw.CancelAsync();
         }
 
 
@@ -530,7 +670,11 @@ namespace X_Live_SD_Splitter
         private void Bw_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
         {
             DoIt_Done();
-            if (e.Error != null)
+            if (e.Cancelled)
+            {
+                writeLog(DateTime.Now + " Splitting cancelled.");
+            }
+            else if (e.Error != null)
             {
                 writeLog(DateTime.Now + " Error: " + e.Error.Message);
                 MessageBox.Show("An error occurred while splitting:\n" + e.Error.Message, "Split Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -540,6 +684,7 @@ namespace X_Live_SD_Splitter
         void DoIt(object sender, DoWorkEventArgs e, SplitJob job, ObjectDelegate del)
         {
             BackgroundWorker worker = (BackgroundWorker)sender;
+            var sw = Stopwatch.StartNew();
 
             uint dataLen = job.TotalFrames * 3; // 24-bit mono PCM
             uint totalLen = dataLen + 36;       // RIFF chunk size = file size - 8
@@ -548,18 +693,21 @@ namespace X_Live_SD_Splitter
 
             var writers = new List<KeyValuePair<int, BinaryWriter>>(job.Channels.Length);
             const int outBufferSize = 64 * 1024;
+            int skippedCount = 0;
 
             try
             {
                 foreach (ChannelTarget ch in job.Channels)
                 {
                     string outPath = Path.Combine(job.OutputDirectory, ch.FileName);
-                    if (File.Exists(outPath))
+                    if (!job.OverwriteExisting && File.Exists(outPath))
                     {
+                        skippedCount++;
                         del.Invoke(DateTime.Now + " Skipped existing file -> " + outPath);
                         continue;
                     }
-                    var outStream = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, outBufferSize);
+                    FileMode mode = job.OverwriteExisting ? FileMode.Create : FileMode.CreateNew;
+                    var outStream = new FileStream(outPath, mode, FileAccess.Write, FileShare.None, outBufferSize);
                     writers.Add(new KeyValuePair<int, BinaryWriter>(ch.Index, new BinaryWriter(outStream)));
                 }
 
@@ -577,6 +725,11 @@ namespace X_Live_SD_Splitter
                     worker.ReportProgress(0, new Bwu(2, "", tick++, job.Files.Length));
                     foreach (string f in job.Files)
                     {
+                        if (worker.CancellationPending)
+                        {
+                            e.Cancel = true;
+                            return;
+                        }
                         worker.ReportProgress(0, new Bwu(2, f, -1, -1));
                         const int fileStreamBufferSize = 256 * 1024;
                         using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read, fileStreamBufferSize, FileOptions.SequentialScan))
@@ -590,6 +743,11 @@ namespace X_Live_SD_Splitter
 
                             for (uint r = 0; r < totalFileFrames; r += (uint)bufferFrames)
                             {
+                                if (worker.CancellationPending)
+                                {
+                                    e.Cancel = true;
+                                    return;
+                                }
                                 int toRead = (int)Math.Min(bufferFrames, totalFileFrames - r);
                                 int bytesNeeded = toRead * frameSize;
                                 int bytesRead = 0;
@@ -633,7 +791,8 @@ namespace X_Live_SD_Splitter
                         pair.Value.Dispose();
                 }
             }
-            del.Invoke(DateTime.Now + " Splitting Complete!");
+            sw.Stop();
+            del.Invoke(string.Format("{0} Splitting Complete! Wrote {1} channel(s), skipped {2}, elapsed {3:mm\\:ss}.", DateTime.Now, writers.Count, skippedCount, sw.Elapsed));
         }
 
         private void Write_Wav_Header(BinaryWriter b, uint sampleRate, uint totalLen, uint dataLen)
@@ -666,34 +825,6 @@ namespace X_Live_SD_Splitter
 
         private void gridSdCards_RowsRemoved(object sender, DataGridViewRowsRemovedEventArgs e)
         {
-            isValidated = false;
-        }
-
-        private void fileList_DragEnter(object sender, DragEventArgs e)
-        {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                e.Effect = DragDropEffects.Copy;
-        }
-
-        private void fileList_DragDrop(object sender, DragEventArgs e)
-        {
-            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
-                return;
-            string[] paths = (string[])e.Data.GetData(DataFormats.FileDrop);
-            foreach (string path in paths)
-            {
-                if (string.IsNullOrWhiteSpace(path)) continue;
-                if (File.Exists(path))
-                {
-                    if (string.Equals(Path.GetExtension(path), ".wav", StringComparison.OrdinalIgnoreCase))
-                        fileList.Items.Add(path);
-                }
-                else if (Directory.Exists(path))
-                {
-                    foreach (string f in Directory.GetFiles(path, "*.wav"))
-                        fileList.Items.Add(f);
-                }
-            }
             isValidated = false;
         }
 
@@ -734,16 +865,6 @@ namespace X_Live_SD_Splitter
 
         }
 
-        private void ReadX32Scene()
-        {
-            /* 
-             * /config/routing/CARD AN1-8 AN9-16 AUX/TB OUT1-8
-             *
-             * /ch/01/config "KICK" 1 CY 1    (input is the digit at the end)
-             * 
-             */
-        }
-
         private void channelList_DoubleClick(object sender, EventArgs e)
         {
             CheckedListBox se = (CheckedListBox)sender;
@@ -763,22 +884,17 @@ namespace X_Live_SD_Splitter
         private void DoIt_Done()
         {
             btnAddCard.Enabled = true;
+            btnRemoveCard.Enabled = true;
             btnValidate.Enabled = true;
             btnProcess.Enabled = true;
             btnCheckAllChannels.Enabled = true;
             btnClearAllChannels.Enabled = true;
+            gridSdCards.Enabled = true;
             if (pf != null && !pf.IsDisposed)
+            {
+                pf.CancelRequested -= Pf_CancelRequested;
                 pf.Close();
-        }
-
-        private void lblBufferSeconds_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void bufferSeconds_ValueChanged(object sender, EventArgs e)
-        {
-
+            }
         }
     }
 }

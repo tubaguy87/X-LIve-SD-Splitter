@@ -54,6 +54,7 @@ namespace X_Live_SD_Splitter
             this.btnProcess = new System.Windows.Forms.Button();
             this.btnValidate = new System.Windows.Forms.Button();
             this.btnAddCard = new System.Windows.Forms.Button();
+            this.btnRemoveCard = new System.Windows.Forms.Button();
             this.btnClearAllChannels = new System.Windows.Forms.Button();
             this.btnCheckAllChannels = new System.Windows.Forms.Button();
             this.logBox = new System.Windows.Forms.TextBox();
@@ -175,6 +176,7 @@ namespace X_Live_SD_Splitter
             this.gridSdCards.RowsRemoved += new System.Windows.Forms.DataGridViewRowsRemovedEventHandler(this.gridSdCards_RowsRemoved);
             this.gridSdCards.DragDrop += new System.Windows.Forms.DragEventHandler(this.gridSdCards_DragDrop);
             this.gridSdCards.DragEnter += new System.Windows.Forms.DragEventHandler(this.gridSdCards_DragEnter);
+            this.gridSdCards.KeyDown += new System.Windows.Forms.KeyEventHandler(this.gridSdCards_KeyDown);
             // 
             // card
             // 
@@ -226,15 +228,12 @@ namespace X_Live_SD_Splitter
             // 
             // fileList
             // 
-            this.fileList.AllowDrop = true;
             this.fileList.Dock = System.Windows.Forms.DockStyle.Fill;
             this.fileList.FormattingEnabled = true;
             this.fileList.Location = new System.Drawing.Point(0, 0);
             this.fileList.Name = "fileList";
             this.fileList.Size = new System.Drawing.Size(347, 330);
             this.fileList.TabIndex = 5;
-            this.fileList.DragDrop += new System.Windows.Forms.DragEventHandler(this.fileList_DragDrop);
-            this.fileList.DragEnter += new System.Windows.Forms.DragEventHandler(this.fileList_DragEnter);
             // 
             // toolbarPanel
             // 
@@ -245,6 +244,7 @@ namespace X_Live_SD_Splitter
             this.toolbarPanel.Controls.Add(this.summaryTextBox);
             this.toolbarPanel.Controls.Add(this.btnProcess);
             this.toolbarPanel.Controls.Add(this.btnValidate);
+            this.toolbarPanel.Controls.Add(this.btnRemoveCard);
             this.toolbarPanel.Controls.Add(this.btnAddCard);
             this.toolbarPanel.Location = new System.Drawing.Point(0, 0);
             this.toolbarPanel.Name = "toolbarPanel";
@@ -260,7 +260,6 @@ namespace X_Live_SD_Splitter
             this.lblBufferSeconds.Size = new System.Drawing.Size(80, 13);
             this.lblBufferSeconds.TabIndex = 12;
             this.lblBufferSeconds.Text = "Buffer Seconds";
-            this.lblBufferSeconds.Click += new System.EventHandler(this.lblBufferSeconds_Click);
             // 
             // bufferSeconds
             // 
@@ -279,7 +278,6 @@ namespace X_Live_SD_Splitter
             0,
             0,
             0});
-            this.bufferSeconds.ValueChanged += new System.EventHandler(this.bufferSeconds_ValueChanged);
             // 
             // summaryTextBox
             // 
@@ -317,11 +315,21 @@ namespace X_Live_SD_Splitter
             // 
             this.btnAddCard.Location = new System.Drawing.Point(12, 12);
             this.btnAddCard.Name = "btnAddCard";
-            this.btnAddCard.Size = new System.Drawing.Size(75, 23);
+            this.btnAddCard.Size = new System.Drawing.Size(80, 23);
             this.btnAddCard.TabIndex = 5;
             this.btnAddCard.Text = "Add Card";
             this.btnAddCard.UseVisualStyleBackColor = true;
             this.btnAddCard.Click += new System.EventHandler(this.btnAddCard_Click);
+            // 
+            // btnRemoveCard
+            // 
+            this.btnRemoveCard.Location = new System.Drawing.Point(12, 47);
+            this.btnRemoveCard.Name = "btnRemoveCard";
+            this.btnRemoveCard.Size = new System.Drawing.Size(80, 23);
+            this.btnRemoveCard.TabIndex = 13;
+            this.btnRemoveCard.Text = "Remove Card";
+            this.btnRemoveCard.UseVisualStyleBackColor = true;
+            this.btnRemoveCard.Click += new System.EventHandler(this.btnRemoveCard_Click);
             // 
             // btnClearAllChannels
             // 
@@ -446,6 +454,7 @@ namespace X_Live_SD_Splitter
         private System.Windows.Forms.Button btnProcess;
         private System.Windows.Forms.Button btnValidate;
         private System.Windows.Forms.Button btnAddCard;
+        private System.Windows.Forms.Button btnRemoveCard;
         private System.Windows.Forms.TextBox logBox;
         private System.Windows.Forms.FolderBrowserDialog outputFolderOpener;
         private System.Windows.Forms.Button btnClearAllChannels;

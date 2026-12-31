@@ -33,6 +33,7 @@ namespace X_Live_SD_Splitter
             this.lblCurrentFileProgress = new System.Windows.Forms.Label();
             this.lblOverallProgress = new System.Windows.Forms.Label();
             this.btnHide = new System.Windows.Forms.Button();
+            this.btnCancel = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // progressBarCurrentFile
@@ -75,7 +76,7 @@ namespace X_Live_SD_Splitter
             // 
             // btnHide
             // 
-            this.btnHide.Location = new System.Drawing.Point(58, 123);
+            this.btnHide.Location = new System.Drawing.Point(30, 123);
             this.btnHide.Name = "btnHide";
             this.btnHide.Size = new System.Drawing.Size(75, 23);
             this.btnHide.TabIndex = 6;
@@ -83,12 +84,23 @@ namespace X_Live_SD_Splitter
             this.btnHide.UseVisualStyleBackColor = true;
             this.btnHide.Click += new System.EventHandler(this.btnHide_Click);
             // 
+            // btnCancel
+            // 
+            this.btnCancel.Location = new System.Drawing.Point(121, 123);
+            this.btnCancel.Name = "btnCancel";
+            this.btnCancel.Size = new System.Drawing.Size(75, 23);
+            this.btnCancel.TabIndex = 7;
+            this.btnCancel.Text = "Cancel";
+            this.btnCancel.UseVisualStyleBackColor = true;
+            this.btnCancel.Click += new System.EventHandler(this.btnCancel_Click);
+            // 
             // progressForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(226, 158);
             this.ControlBox = false;
+            this.Controls.Add(this.btnCancel);
             this.Controls.Add(this.btnHide);
             this.Controls.Add(this.lblOverallProgress);
             this.Controls.Add(this.lblCurrentFileProgress);
@@ -113,5 +125,6 @@ namespace X_Live_SD_Splitter
         private System.Windows.Forms.Label lblCurrentFileProgress;
         private System.Windows.Forms.Label lblOverallProgress;
         private System.Windows.Forms.Button btnHide;
+        private System.Windows.Forms.Button btnCancel;
     }
 }
