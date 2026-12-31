@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace X_Live_SD_Splitter
+namespace XLiveCore
 {
-    internal sealed class X32SceneSummary
+    public sealed class X32SceneSummary
     {
         public string FilePath { get; set; }
         public string SceneName { get; set; }
@@ -13,7 +13,7 @@ namespace X_Live_SD_Splitter
         public string FileName { get; set; }
     }
 
-    internal sealed class X32SceneResult
+    public sealed class X32SceneResult
     {
         public string SceneName { get; set; }
         public string CardRoutingSummary { get; set; }
@@ -21,7 +21,7 @@ namespace X_Live_SD_Splitter
         public int NamedChannelCount { get; set; }
     }
 
-    internal static class X32SceneParser
+    public static class X32SceneParser
     {
         public static List<X32SceneSummary> ScanFolder(string rootFolder)
         {

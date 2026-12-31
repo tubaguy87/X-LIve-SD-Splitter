@@ -34,3 +34,4 @@ using System.Runtime.InteropServices;
 // Use '*' so Build and Revision auto-increment on each build (Build = days since 2000-01-01, Revision = seconds/2)
 [assembly: AssemblyVersion("1.0.*")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]

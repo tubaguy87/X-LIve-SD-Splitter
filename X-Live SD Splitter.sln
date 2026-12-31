@@ -1,9 +1,11 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio 15
-VisualStudioVersion = 15.0.26228.4
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "X-Live SD Splitter", "X-Live SD Splitter\X-Live SD Splitter.csproj", "{49A47ED4-F240-4603-9723-92D9C1028112}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XLiveCore", "XLiveCore\XLiveCore.csproj", "{B7E3A8A1-4F3C-4E8B-9F2D-8A1C5D2E6F01}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -15,6 +17,10 @@ Global
 		{49A47ED4-F240-4603-9723-92D9C1028112}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{49A47ED4-F240-4603-9723-92D9C1028112}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{49A47ED4-F240-4603-9723-92D9C1028112}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B7E3A8A1-4F3C-4E8B-9F2D-8A1C5D2E6F01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B7E3A8A1-4F3C-4E8B-9F2D-8A1C5D2E6F01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B7E3A8A1-4F3C-4E8B-9F2D-8A1C5D2E6F01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B7E3A8A1-4F3C-4E8B-9F2D-8A1C5D2E6F01}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

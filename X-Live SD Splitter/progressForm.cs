@@ -11,6 +11,7 @@ namespace X_Live_SD_Splitter
         public progressForm()
         {
             InitializeComponent();
+            Form1.ApplyDarkModeIfEnabled(this);
         }
 
         public void ResetForRun()

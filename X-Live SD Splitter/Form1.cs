@@ -1,27 +1,91 @@
-using System.Collections.Generic;
 using System;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using System.Windows.Forms;
+using XLiveCore;
 
 namespace X_Live_SD_Splitter
 {
     public partial class Form1 : Form
     {
+        private progressForm pf = new progressForm();
+        private CancellationTokenSource splitCts;
+
+        private uint totalFrames;
+        private uint bitRate1;
+        private int channels1;
+        private bool isValidated;
+
+        private string lastCardDir;
+        private string lastOutputDir;
+        private string lastSceneDir;
+        private string pendingScenePath;
+        private string lastImportedSceneName;
+
         public Form1()
         {
             InitializeComponent();
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             DateTime buildTime = new DateTime(2000, 1, 1).AddDays(version.Build).AddSeconds(version.Revision * 2);
-            Text = string.Format("XLive SD Splitter  v{0}.{1}.{2}-{3} ({4:yyyy-MM-dd HH:mm})", version.Major, version.Minor, version.Build, version.Revision, buildTime);
+            Text = $"XLive SD Splitter  v{version.Major}.{version.Minor}.{version.Build}-{version.Revision} ({buildTime:yyyy-MM-dd HH:mm})";
             LoadLastDirectories(out lastCardDir, out lastOutputDir, out lastSceneDir);
             cmbProjectExport.SelectedIndex = 1; // Default: Reaper (.rpp)
             cmbSessionMode.SelectedIndex = 1;   // Default: Combine (subfolder)
             RefreshPresetList();
             EnableDropRecursive(this);
+            ApplyDarkModeIfEnabled(this);
+        }
+
+        internal static void ApplyDarkModeIfEnabled(Control root)
+        {
+            if (!Application.IsDarkModeEnabled || root == null)
+                return;
+
+            var btnBg = System.Drawing.Color.FromArgb(52, 52, 52);
+            var btnHover = System.Drawing.Color.FromArgb(70, 70, 70);
+            var btnBorder = System.Drawing.Color.FromArgb(95, 95, 95);
+            var surfaceBg = System.Drawing.Color.FromArgb(32, 32, 32);
+            var cellBg = System.Drawing.Color.FromArgb(40, 40, 40);
+            var headerBg = System.Drawing.Color.FromArgb(48, 48, 48);
+            var fg = System.Drawing.Color.FromArgb(240, 240, 240);
+
+            void StyleControl(Control c)
+            {
+                if (c is Button btn)
+                {
+                    btn.UseVisualStyleBackColor = false;
+                    btn.FlatStyle = FlatStyle.Flat;
+                    btn.BackColor = btnBg;
+                    btn.ForeColor = fg;
+                    btn.FlatAppearance.BorderColor = btnBorder;
+                    btn.FlatAppearance.MouseOverBackColor = btnHover;
+                }
+                else if (c is DataGridView grid)
+                {
+                    grid.EnableHeadersVisualStyles = false;
+                    grid.BackgroundColor = surfaceBg;
+                    grid.GridColor = System.Drawing.Color.FromArgb(68, 68, 68);
+                    grid.ColumnHeadersDefaultCellStyle.BackColor = headerBg;
+                    grid.ColumnHeadersDefaultCellStyle.ForeColor = fg;
+                    grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = headerBg;
+                    grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = fg;
+                    grid.DefaultCellStyle.BackColor = cellBg;
+                    grid.DefaultCellStyle.ForeColor = fg;
+                    grid.DefaultCellStyle.SelectionBackColor = System.Drawing.Color.FromArgb(0, 102, 180);
+                    grid.DefaultCellStyle.SelectionForeColor = System.Drawing.Color.White;
+                }
+                else if (c is TextBox tb && tb.ReadOnly)
+                {
+                    tb.BackColor = surfaceBg;
+                    tb.ForeColor = fg;
+                }
+                foreach (Control child in c.Controls)
+                    StyleControl(child);
+            }
+
+            StyleControl(root);
         }
 
         private void EnableDropRecursive(Control root)
@@ -34,10 +98,10 @@ namespace X_Live_SD_Splitter
                 root.DragDrop += gridSdCards_DragDrop;
             }
             foreach (Control child in root.Controls)
-            {
                 EnableDropRecursive(child);
-            }
         }
+
+        #region AppData & Last Directories
 
         private static string GetAppDataDirectory()
         {
@@ -55,48 +119,46 @@ namespace X_Live_SD_Splitter
             return dir;
         }
 
-        private static string GetLastDirsFilePath()
-        {
-            return Path.Combine(GetAppDataDirectory(), "lastdirs.txt");
-        }
+        private static string GetLastDirsFilePath() => Path.Combine(GetAppDataDirectory(), "lastdirs.txt");
 
-        private static void LoadLastDirectories(out string lastCardDir, out string lastOutputDir, out string lastSceneDir)
+        private static void LoadLastDirectories(out string cardDir, out string outputDir, out string sceneDir)
         {
-            lastCardDir = null;
-            lastOutputDir = null;
-            lastSceneDir = null;
+            cardDir = null;
+            outputDir = null;
+            sceneDir = null;
             try
             {
                 string file = GetLastDirsFilePath();
                 if (!File.Exists(file)) return;
                 string[] lines = File.ReadAllLines(file);
-                if (lines.Length > 0 && Directory.Exists(lines[0]))
-                    lastCardDir = lines[0];
-                if (lines.Length > 1 && Directory.Exists(lines[1]))
-                    lastOutputDir = lines[1];
-                if (lines.Length > 2 && Directory.Exists(lines[2]))
-                    lastSceneDir = lines[2];
+                if (lines.Length > 0 && Directory.Exists(lines[0])) cardDir = lines[0];
+                if (lines.Length > 1 && Directory.Exists(lines[1])) outputDir = lines[1];
+                if (lines.Length > 2 && Directory.Exists(lines[2])) sceneDir = lines[2];
             }
             catch
             {
             }
         }
 
-        private static void SaveLastDirectories(string lastCardDir, string lastOutputDir, string lastSceneDir)
+        private static void SaveLastDirectories(string cardDir, string outputDir, string sceneDir)
         {
             try
             {
-                File.WriteAllLines(GetLastDirsFilePath(), new string[]
+                File.WriteAllLines(GetLastDirsFilePath(), new[]
                 {
-                    lastCardDir ?? "",
-                    lastOutputDir ?? "",
-                    lastSceneDir ?? ""
+                    cardDir ?? "",
+                    outputDir ?? "",
+                    sceneDir ?? ""
                 });
             }
             catch
             {
             }
         }
+
+        #endregion
+
+        #region Channel Presets
 
         private void RefreshPresetList()
         {
@@ -113,12 +175,14 @@ namespace X_Live_SD_Splitter
                 presetCombo.SelectedIndex = 0;
         }
 
-        private static string SanitizeFileName(string name, string fallback = "Preset")
+        private string GetSelectedPresetFilePath()
         {
-            if (string.IsNullOrWhiteSpace(name))
-                return fallback;
-            string safe = string.Join("_", name.Split(Path.GetInvalidFileNameChars())).Trim();
-            return string.IsNullOrEmpty(safe) ? fallback : safe;
+            if (presetCombo.SelectedItem == null) return null;
+            string name = presetCombo.SelectedItem.ToString();
+            if (string.IsNullOrWhiteSpace(name)) return null;
+            string safeName = XLiveSession.SanitizeFileName(name, null);
+            if (string.IsNullOrEmpty(safeName)) return null;
+            return Path.Combine(GetPresetDirectory(), safeName + ".txt");
         }
 
         private void btnSavePreset_Click(object sender, EventArgs e)
@@ -132,17 +196,17 @@ namespace X_Live_SD_Splitter
             string name = PromptTextAtEnd("Enter a name for this channel preset:", "Save Preset", defaultName);
             if (string.IsNullOrWhiteSpace(name))
                 return;
-            string safeName = SanitizeFileName(name, "Preset");
-            string dir = GetPresetDirectory();
-            string filePath = Path.Combine(dir, safeName + ".txt");
+
+            string safeName = XLiveSession.SanitizeFileName(name, "Preset");
+            string filePath = Path.Combine(GetPresetDirectory(), safeName + ".txt");
             var lines = new List<string>(channelList.Items.Count);
             for (int i = 0; i < channelList.Items.Count; i++)
             {
                 string isChecked = channelList.GetItemChecked(i) ? "1" : "0";
                 string chName = (channelList.Items[i].ToString() ?? "").Replace('\t', ' ');
-                lines.Add(string.Format("{0}\t{1}\t{2}", i, isChecked, chName));
+                lines.Add($"{i}\t{isChecked}\t{chName}");
             }
-            File.WriteAllLines(filePath, lines.ToArray());
+            File.WriteAllLines(filePath, lines);
             RefreshPresetList();
             for (int i = 0; i < presetCombo.Items.Count; i++)
             {
@@ -176,15 +240,14 @@ namespace X_Live_SD_Splitter
             string[] lines = File.ReadAllLines(filePath);
             for (int i = 0; i < channelList.Items.Count; i++)
                 channelList.SetItemChecked(i, false);
+
             foreach (string line in lines)
             {
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
 
-                // New format: <index>\t<1|0>\t<channelName>
-                string[] parts = line.Split(new char[] { '\t' }, 3);
-                int idx;
-                if (parts.Length == 3 && int.TryParse(parts[0], out idx) && (parts[1] == "0" || parts[1] == "1"))
+                string[] parts = line.Split('\t', 3);
+                if (parts.Length == 3 && int.TryParse(parts[0], out int idx) && (parts[1] == "0" || parts[1] == "1"))
                 {
                     if (idx >= 0 && idx < channelList.Items.Count)
                     {
@@ -195,7 +258,7 @@ namespace X_Live_SD_Splitter
                     continue;
                 }
 
-                // Legacy format fallback: checked channel name or numeric index per line
+                // Legacy format fallback
                 string trimmed = line.Trim();
                 bool matched = false;
                 for (int i = 0; i < channelList.Items.Count; i++)
@@ -207,22 +270,9 @@ namespace X_Live_SD_Splitter
                         break;
                     }
                 }
-                if (!matched)
-                {
-                    if (int.TryParse(trimmed, out idx) && idx >= 0 && idx < channelList.Items.Count)
-                        channelList.SetItemChecked(idx, true);
-                }
+                if (!matched && int.TryParse(trimmed, out idx) && idx >= 0 && idx < channelList.Items.Count)
+                    channelList.SetItemChecked(idx, true);
             }
-        }
-
-        private string GetSelectedPresetFilePath()
-        {
-            if (presetCombo.SelectedItem == null) return null;
-            string name = presetCombo.SelectedItem.ToString();
-            if (string.IsNullOrWhiteSpace(name)) return null;
-            string safeName = SanitizeFileName(name, null);
-            if (string.IsNullOrEmpty(safeName)) return null;
-            return Path.Combine(GetPresetDirectory(), safeName + ".txt");
         }
 
         private void btnRenamePreset_Click(object sender, EventArgs e)
@@ -239,10 +289,11 @@ namespace X_Live_SD_Splitter
                 return;
             }
             string currentName = presetCombo.SelectedItem.ToString();
-            string newName = Microsoft.VisualBasic.Interaction.InputBox("Enter new name for this preset:", "Rename Preset", currentName, -1, -1);
+            string newName = PromptTextAtEnd("Enter new name for this preset:", "Rename Preset", currentName);
             if (string.IsNullOrWhiteSpace(newName) || newName == currentName)
                 return;
-            string safeNew = SanitizeFileName(newName, "Preset");
+
+            string safeNew = XLiveSession.SanitizeFileName(newName, "Preset");
             string newPath = Path.Combine(GetPresetDirectory(), safeNew + ".txt");
             if (File.Exists(newPath))
             {
@@ -283,7 +334,7 @@ namespace X_Live_SD_Splitter
                 return;
             }
             var result = MessageBox.Show(
-                "Delete the preset \"" + presetCombo.SelectedItem.ToString() + "\"? This cannot be undone.",
+                $"Delete the preset \"{presetCombo.SelectedItem}\"? This cannot be undone.",
                 "Delete Preset",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
@@ -301,89 +352,10 @@ namespace X_Live_SD_Splitter
             }
         }
 
-        public class Bwu
-        {
-            public int Flag;
-            public string s;
-            public int i1;
-            public int i2;
+        #endregion
 
-            public Bwu(int Flag, string s, int i1, int i2)
-            {
-                this.Flag = Flag;
-                this.s = s;
-                this.i1 = i1;
-                this.i2 = i2;
-            }
-        }
+        #region Card Management & Drag-Drop
 
-        private sealed class OutputTarget
-        {
-            public int LeftIndex { get; set; }
-            public int RightIndex { get; set; }
-            public string DisplayName { get; set; }
-            public string FileName { get; set; }
-            public string LeftFileName { get; set; }
-            public string RightFileName { get; set; }
-            public bool IsStereo { get { return RightIndex >= 0; } }
-            public int ChannelCount { get { return IsStereo ? 2 : 1; } }
-
-            public OutputTarget()
-            {
-                RightIndex = -1;
-            }
-        }
-
-        private enum ProjectExportFormat
-        {
-            None = 0,
-            ReaperRpp = 1,
-            Fcpxml = 2,
-            Ardour = 3
-        }
-
-        private enum SessionOutputMode
-        {
-            CombineHere = 0,
-            CombineSubfolder = 1,
-            SeparateFolders = 2
-        }
-
-        private sealed class SplitSubJob
-        {
-            public string OutputDirectory { get; set; }
-            public string SessionBaseName { get; set; }
-            public string[] Files { get; set; }
-            public uint TotalFrames { get; set; }
-        }
-
-        private sealed class SplitJob
-        {
-            public SplitSubJob[] SubJobs { get; set; }
-            public OutputTarget[] Targets { get; set; }
-            public uint SampleRate { get; set; }
-            public int ChannelCount { get; set; }
-            public bool OverwriteExisting { get; set; }
-            public ProjectExportFormat ProjectExport { get; set; }
-        }
-
-        BackgroundWorker bw;
-        private progressForm pf = new progressForm();
-        private delegate void ObjectDelegate(object obj);
-        private string lastCardDir;
-        private string lastOutputDir;
-        private string lastSceneDir;
-        private string pendingScenePath;
-        private string lastImportedSceneName;
-        public static string Hexify(int x)
-        {
-            return x >= 0 ? x.ToString("X2") : "";
-        }
-
-        uint totalFrames = 0;
-        uint bitRate1 = 0;
-        int channels1 = 0;
-        bool isValidated = false;
         private void btnAddCard_Click(object sender, EventArgs e)
         {
             isValidated = false;
@@ -402,10 +374,7 @@ namespace X_Live_SD_Splitter
             }
         }
 
-        private void btnRemoveCard_Click(object sender, EventArgs e)
-        {
-            RemoveSelectedCards();
-        }
+        private void btnRemoveCard_Click(object sender, EventArgs e) => RemoveSelectedCards();
 
         private void gridSdCards_KeyDown(object sender, KeyEventArgs e)
         {
@@ -436,83 +405,58 @@ namespace X_Live_SD_Splitter
             isValidated = false;
         }
 
-        private static bool TryDecodeFatDateTime(uint fatDateTime, out DateTime result)
+        private bool AddCardFromFile(string filePath)
         {
-            try
-            {
-                int date = (int)((fatDateTime >> 16) & 0xFFFF);
-                int time = (int)(fatDateTime & 0xFFFF);
-                int year = ((date >> 9) & 0x7F) + 1980;
-                int month = (date >> 5) & 0x0F;
-                int day = date & 0x1F;
-                int hour = (time >> 11) & 0x1F;
-                int minute = (time >> 5) & 0x3F;
-                int second = (time & 0x1F) * 2;
-                result = new DateTime(year, month, day, hour, minute, second);
-                return true;
-            }
-            catch
-            {
-                result = DateTime.MinValue;
+            if (!XLiveSession.TryReadHeader(filePath, out XLiveSessionHeader header))
                 return false;
-            }
+
+            channels1 = header.Channels;
+            bitRate1 = header.SampleRate;
+            int rowIdx = gridSdCards.Rows.Add(
+                "SD" + gridSdCards.RowCount,
+                XLiveSession.FormatSessionTimestamp(header.SessionId),
+                header.Channels,
+                (int)header.SampleRate,
+                header.FileCount,
+                (float)header.DurationSeconds,
+                header.DirectoryPath,
+                header.TotalFrames);
+            gridSdCards.Rows[rowIdx].Cells[1].Tag = header.SessionId;
+            gridSdCards.Rows[rowIdx].Cells[4].Tag = header.MarkerField;
+            isValidated = false;
+            return true;
         }
 
-        private static string FormatSessionTimestamp(uint fatDateTime)
+        private void SortCardsByTimestamp()
         {
-            DateTime dt;
-            if (TryDecodeFatDateTime(fatDateTime, out dt))
-                return dt.ToString("yyyy-MM-dd HH:mm:ss");
-            return fatDateTime.ToString("X8");
+            if (gridSdCards.Rows.Count <= 1)
+                return;
+            var rows = new List<DataGridViewRow>();
+            foreach (DataGridViewRow row in gridSdCards.Rows)
+                rows.Add(row);
+            rows.Sort((a, b) =>
+            {
+                uint ta = a.Cells[1].Tag is uint ua ? ua : 0u;
+                uint tb = b.Cells[1].Tag is uint ub ? ub : 0u;
+                return ta.CompareTo(tb);
+            });
+            gridSdCards.Rows.Clear();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i].Cells[0].Value = "SD" + i;
+                gridSdCards.Rows.Add(rows[i]);
+            }
         }
 
         private string GetSessionBaseName()
         {
-            if (gridSdCards.Rows.Count > 0 && gridSdCards.Rows[0].Cells[1].Tag is uint)
-            {
-                DateTime dt;
-                if (TryDecodeFatDateTime((uint)gridSdCards.Rows[0].Cells[1].Tag, out dt))
-                    return dt.ToString("yyyy-MM-dd_HHmmss");
-            }
+            if (gridSdCards.Rows.Count > 0 && gridSdCards.Rows[0].Cells[1].Tag is uint ts)
+                return XLiveSession.FormatSessionFolderName(ts);
             return "XLive_Session";
         }
 
-        /// <summary>
-        /// Reads session header from a card file and adds one row to gridSdCards. Sets channels1 and bitRate1.
-        /// Returns true if the row was added, false if the file could not be read.
-        /// </summary>
-        private bool AddCardFromFile(string filePath)
-        {
-            if (!File.Exists(filePath))
-                return false;
-            try
-            {
-                using (BinaryReader br = new BinaryReader(File.OpenRead(filePath)))
-                {
-                    uint s1 = br.ReadUInt32(); // session (FAT/DOS date-time)
-                    uint s2 = br.ReadUInt32(); // channels
-                    uint s3 = br.ReadUInt32(); // sample rate
-                    if (s2 == 0 || s3 == 0)
-                        return false;
-                    uint s4 = br.ReadUInt32(); // session again
-                    uint s5 = br.ReadUInt32(); // files
-                    uint s6 = br.ReadUInt32(); // marker / metadata field
-                    uint s7 = br.ReadUInt32(); // total frames
-                    uint s8 = br.ReadUInt32(); // bytes per channel in file 1
-                    channels1 = (int)s2;
-                    bitRate1 = s3;
-                    int rowIdx = gridSdCards.Rows.Add("SD" + gridSdCards.RowCount, FormatSessionTimestamp(s1), (int)s2, (int)s3, (int)s5, (float)s7 / s3, Path.GetDirectoryName(filePath), s7);
-                    gridSdCards.Rows[rowIdx].Cells[1].Tag = s1;
-                    gridSdCards.Rows[rowIdx].Cells[4].Tag = s6;
-                }
-                isValidated = false;
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        private void gridSdCards_RowsAdded(object sender, DataGridViewRowsAddedEventArgs e) => isValidated = false;
+        private void gridSdCards_RowsRemoved(object sender, DataGridViewRowsRemovedEventArgs e) => isValidated = false;
 
         private void gridSdCards_DragEnter(object sender, DragEventArgs e)
         {
@@ -528,8 +472,8 @@ namespace X_Live_SD_Splitter
             var existingDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (DataGridViewRow row in gridSdCards.Rows)
             {
-                if (row.Cells[6].Value is string)
-                    existingDirs.Add((string)row.Cells[6].Value);
+                if (row.Cells[6].Value is string dir)
+                    existingDirs.Add(dir);
             }
 
             var toAdd = new List<string>();
@@ -542,14 +486,10 @@ namespace X_Live_SD_Splitter
                 {
                     string ext = Path.GetExtension(path);
                     if (string.Equals(ext, ".bin", StringComparison.OrdinalIgnoreCase))
-                    {
                         toAdd.Add(path);
-                    }
                     else if (string.Equals(ext, ".scn", StringComparison.OrdinalIgnoreCase)
                           || string.Equals(ext, ".bak", StringComparison.OrdinalIgnoreCase))
-                    {
                         droppedScene = path;
-                    }
                 }
                 else if (Directory.Exists(path))
                 {
@@ -576,12 +516,8 @@ namespace X_Live_SD_Splitter
                         catch
                         {
                         }
-                        if (!foundAnyBin)
-                        {
-                            var scenes = X32SceneParser.ScanFolder(path);
-                            if (scenes.Count > 0)
-                                droppedSceneFolder = path;
-                        }
+                        if (!foundAnyBin && X32SceneParser.ScanFolder(path).Count > 0)
+                            droppedSceneFolder = path;
                     }
                 }
             }
@@ -609,13 +545,11 @@ namespace X_Live_SD_Splitter
             if (droppedScene != null)
             {
                 if (channelList.Items.Count > 0)
-                {
                     ApplyX32Scene(droppedScene);
-                }
                 else
                 {
                     pendingScenePath = droppedScene;
-                    writeLog(DateTime.Now + " Queued X32 scene (will apply after Validate): " + Path.GetFileName(droppedScene));
+                    WriteLog($"{DateTime.Now} Queued X32 scene (will apply after Validate): {Path.GetFileName(droppedScene)}");
                 }
             }
             else if (droppedSceneFolder != null)
@@ -628,27 +562,9 @@ namespace X_Live_SD_Splitter
             }
         }
 
+        #endregion
 
-        private void SortCardsByTimestamp()
-        {
-            if (gridSdCards.Rows.Count <= 1)
-                return;
-            var rows = new List<DataGridViewRow>();
-            foreach (DataGridViewRow row in gridSdCards.Rows)
-                rows.Add(row);
-            rows.Sort((a, b) =>
-            {
-                uint ta = a.Cells[1].Tag is uint ? (uint)a.Cells[1].Tag : 0u;
-                uint tb = b.Cells[1].Tag is uint ? (uint)b.Cells[1].Tag : 0u;
-                return ta.CompareTo(tb);
-            });
-            gridSdCards.Rows.Clear();
-            for (int i = 0; i < rows.Count; i++)
-            {
-                rows[i].Cells[0].Value = "SD" + i;
-                gridSdCards.Rows.Add(rows[i]);
-            }
-        }
+        #region Validate & X32 Scene Import
 
         private void btnValidate_Click(object sender, EventArgs e)
         {
@@ -675,9 +591,7 @@ namespace X_Live_SD_Splitter
             bitRate1 = (uint)expectedSampleRate;
 
             for (int x = 1; x <= expectedChannels; x++)
-            {
                 channelList.Items.Add(x.ToString("D2") + "-", true);
-            }
 
             foreach (DataGridViewRow dr in gridSdCards.Rows)
             {
@@ -688,38 +602,29 @@ namespace X_Live_SD_Splitter
                 if (cardChannels != expectedChannels || cardSampleRate != expectedSampleRate)
                 {
                     MessageBox.Show(
-                        string.Format("Card mismatch: expected {0} ch @ {1} Hz, found {2} ch @ {3} Hz.", expectedChannels, expectedSampleRate, cardChannels, cardSampleRate),
+                        $"Card mismatch: expected {expectedChannels} ch @ {expectedSampleRate} Hz, found {cardChannels} ch @ {cardSampleRate} Hz.",
                         "Validate",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
                     return;
                 }
-                if (dr.Cells[4].Tag is uint && (uint)dr.Cells[4].Tag != 0)
-                {
-                    writeLog(string.Format("{0} Note: {1} has non-zero header field s6={2} (possible markers/metadata).", DateTime.Now, dr.Cells[0].Value, (uint)dr.Cells[4].Tag));
-                }
+                if (dr.Cells[4].Tag is uint s6 && s6 != 0)
+                    WriteLog($"{DateTime.Now} Note: {dr.Cells[0].Value} has non-zero header field s6={s6} (possible markers/metadata).");
+
                 totalFrames += (uint)dr.Cells[7].Value;
                 string dp = (string)dr.Cells[6].Value;
-                for (int x = 1; x <= (int)dr.Cells[4].Value; x++)
-                {
-                    string fName = Path.Combine(dp, "000000" + Hexify(x) + ".WAV");
-                    if (File.Exists(fName))
-                    {
-                        fileList.Items.Add(fName);
-                    }
-                    else
-                        MessageBox.Show("File " + fName + " is invalid");
-                }
+                var wavFiles = XLiveSession.GetWavFilePaths(dp, (int)dr.Cells[4].Value, out List<string> missing);
+                foreach (string fName in wavFiles)
+                    fileList.Items.Add(fName);
+                foreach (string miss in missing)
+                    MessageBox.Show("File " + miss + " is invalid");
             }
-            TimeSpan t = TimeSpan.FromSeconds((double)totalFrames / bitRate1);
 
-            string answer = string.Format("{0:D2}h:{1:D2}m:{2:D2}s:{3:D3}ms",
-                            (int)t.TotalHours,
-                            t.Minutes,
-                            t.Seconds,
-                            t.Milliseconds);
-            summaryTextBox.Text = "Total Frames: " + totalFrames + " Total Time: " + answer;
+            TimeSpan t = TimeSpan.FromSeconds((double)totalFrames / bitRate1);
+            string answer = $"{(int)t.TotalHours:D2}h:{t.Minutes:D2}m:{t.Seconds:D2}s:{t.Milliseconds:D3}ms";
+            summaryTextBox.Text = $"Total Frames: {totalFrames} Total Time: {answer}";
             isValidated = true;
+
             if (!string.IsNullOrEmpty(pendingScenePath) && File.Exists(pendingScenePath))
             {
                 string sceneToApply = pendingScenePath;
@@ -738,6 +643,7 @@ namespace X_Live_SD_Splitter
             using (var dlg = new FolderBrowserDialog())
             {
                 dlg.Description = "Select an X32/M32 backup folder (or Show_Scenes_Snippets folder)";
+                dlg.UseDescriptionForTitle = true;
                 if (!string.IsNullOrEmpty(lastSceneDir) && Directory.Exists(lastSceneDir))
                     dlg.SelectedPath = lastSceneDir;
                 if (dlg.ShowDialog(this) != DialogResult.OK)
@@ -758,26 +664,16 @@ namespace X_Live_SD_Splitter
             lastSceneDir = folderPath;
             SaveLastDirectories(lastCardDir, lastOutputDir, lastSceneDir);
 
-            string chosenFile;
-            if (scenes.Count == 1)
-            {
-                chosenFile = scenes[0].FilePath;
-            }
-            else
-            {
-                chosenFile = ShowX32ScenePicker(scenes);
-                if (string.IsNullOrEmpty(chosenFile))
-                    return;
-            }
+            string chosenFile = scenes.Count == 1 ? scenes[0].FilePath : ShowX32ScenePicker(scenes);
+            if (string.IsNullOrEmpty(chosenFile))
+                return;
 
             if (channelList.Items.Count > 0)
-            {
                 ApplyX32Scene(chosenFile);
-            }
             else
             {
                 pendingScenePath = chosenFile;
-                writeLog(DateTime.Now + " Queued X32 scene (will apply after Validate): " + Path.GetFileName(chosenFile));
+                WriteLog($"{DateTime.Now} Queued X32 scene (will apply after Validate): {Path.GetFileName(chosenFile)}");
             }
         }
 
@@ -790,7 +686,7 @@ namespace X_Live_SD_Splitter
             using (var btnOk = new Button())
             using (var btnCancel = new Button())
             {
-                form.Text = string.Format("Select X32 Scene ({0} found)", scenes.Count);
+                form.Text = $"Select X32 Scene ({scenes.Count} found)";
                 form.StartPosition = FormStartPosition.CenterParent;
                 form.ClientSize = new System.Drawing.Size(680, 420);
                 form.MinimumSize = new System.Drawing.Size(480, 300);
@@ -828,7 +724,7 @@ namespace X_Live_SD_Splitter
                 btnCancel.Location = new System.Drawing.Point(593, 382);
                 btnCancel.Size = new System.Drawing.Size(75, 25);
 
-                Action populate = () =>
+                void Populate()
                 {
                     string q = (txtFilter.Text ?? "").Trim();
                     listView.BeginUpdate();
@@ -840,9 +736,8 @@ namespace X_Live_SD_Splitter
                             && s.Notes.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
                             && s.FolderLabel.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
                             && s.FileName.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0)
-                        {
                             continue;
-                        }
+
                         var item = new ListViewItem(s.SceneName);
                         item.SubItems.Add(s.Notes);
                         item.SubItems.Add(s.FolderLabel);
@@ -853,9 +748,9 @@ namespace X_Live_SD_Splitter
                     if (listView.Items.Count > 0)
                         listView.Items[0].Selected = true;
                     listView.EndUpdate();
-                };
+                }
 
-                txtFilter.TextChanged += (s, ev) => populate();
+                txtFilter.TextChanged += (s, ev) => Populate();
                 listView.DoubleClick += (s, ev) =>
                 {
                     if (listView.SelectedItems.Count > 0)
@@ -868,7 +763,8 @@ namespace X_Live_SD_Splitter
                 form.AcceptButton = btnOk;
                 form.CancelButton = btnCancel;
                 form.Controls.AddRange(new Control[] { lblFilter, txtFilter, listView, btnOk, btnCancel });
-                populate();
+                ApplyDarkModeIfEnabled(form);
+                Populate();
 
                 if (form.ShowDialog(this) == DialogResult.OK && listView.SelectedItems.Count > 0)
                     return listView.SelectedItems[0].Tag as string;
@@ -885,10 +781,8 @@ namespace X_Live_SD_Splitter
                     lastImportedSceneName = res.SceneName;
                 int count = Math.Min(channelList.Items.Count, res.CardChannelNames.Length);
                 for (int i = 0; i < count; i++)
-                {
                     channelList.Items[i] = res.CardChannelNames[i];
-                }
-                writeLog(string.Format("{0} Imported X32 scene \"{1}\" ({2} named channels, CARD: {3})", DateTime.Now, res.SceneName, res.NamedChannelCount, res.CardRoutingSummary));
+                WriteLog($"{DateTime.Now} Imported X32 scene \"{res.SceneName}\" ({res.NamedChannelCount} named channels, CARD: {res.CardRoutingSummary})");
             }
             catch (Exception ex)
             {
@@ -896,154 +790,11 @@ namespace X_Live_SD_Splitter
             }
         }
 
-        private static string StripLeadingChannelNumber(string name, out string prefix)
-        {
-            prefix = "";
-            if (string.IsNullOrEmpty(name))
-                return "";
-            int i = 0;
-            while (i < name.Length && char.IsDigit(name[i]))
-                i++;
-            if (i > 0 && i < name.Length && (name[i] == '-' || name[i] == '_' || name[i] == ' '))
-            {
-                prefix = name.Substring(0, i);
-                return name.Substring(i + 1).Trim();
-            }
-            return name;
-        }
+        #endregion
 
-        private static bool TryGetStereoMatchKey(string name, out bool isLeft, out string matchKey, out string channelPrefix)
-        {
-            isLeft = false;
-            matchKey = null;
-            channelPrefix = "";
-            if (string.IsNullOrWhiteSpace(name))
-                return false;
+        #region Splitting (async/await)
 
-            string withoutPrefix = StripLeadingChannelNumber(name.Trim(), out channelPrefix);
-            if (withoutPrefix.Length < 2)
-                return false;
-
-            string[] suffixesL = new string[] { " L", "_L", "-L" };
-            string[] suffixesR = new string[] { " R", "_R", "-R" };
-            foreach (string s in suffixesL)
-            {
-                if (withoutPrefix.Length > s.Length && withoutPrefix.EndsWith(s, StringComparison.OrdinalIgnoreCase))
-                {
-                    isLeft = true;
-                    matchKey = withoutPrefix.Substring(0, withoutPrefix.Length - s.Length).Trim();
-                    return matchKey.Length > 0;
-                }
-            }
-            foreach (string s in suffixesR)
-            {
-                if (withoutPrefix.Length > s.Length && withoutPrefix.EndsWith(s, StringComparison.OrdinalIgnoreCase))
-                {
-                    isLeft = false;
-                    matchKey = withoutPrefix.Substring(0, withoutPrefix.Length - s.Length).Trim();
-                    return matchKey.Length > 0;
-                }
-            }
-
-            // Also allow undelimited trailing uppercase L/R (e.g. "31-MainL" / "32-MainR")
-            char last = withoutPrefix[withoutPrefix.Length - 1];
-            if (last == 'L' || last == 'R')
-            {
-                string stem = withoutPrefix.Substring(0, withoutPrefix.Length - 1).Trim();
-                if (stem.Length > 0)
-                {
-                    isLeft = (last == 'L');
-                    matchKey = stem;
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private OutputTarget[] BuildOutputTargets(bool combineStereoPairs)
-        {
-            var indices = new List<int>(channelList.CheckedIndices.Count);
-            foreach (int cl in channelList.CheckedIndices)
-                indices.Add(cl);
-
-            var targets = new List<OutputTarget>(indices.Count);
-            var consumed = new HashSet<int>();
-
-            if (combineStereoPairs)
-            {
-                var rightByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                var rightPrefixByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (int cl in indices)
-                {
-                    bool isLeft;
-                    string matchKey;
-                    string chPrefix;
-                    if (TryGetStereoMatchKey(channelList.Items[cl].ToString(), out isLeft, out matchKey, out chPrefix) && !isLeft)
-                    {
-                        if (!rightByKey.ContainsKey(matchKey))
-                        {
-                            rightByKey[matchKey] = cl;
-                            rightPrefixByKey[matchKey] = chPrefix;
-                        }
-                    }
-                }
-
-                foreach (int cl in indices)
-                {
-                    if (consumed.Contains(cl))
-                        continue;
-                    string rawName = channelList.Items[cl].ToString();
-                    bool isLeft;
-                    string matchKey;
-                    string leftPrefix;
-                    int rightIdx;
-                    if (TryGetStereoMatchKey(rawName, out isLeft, out matchKey, out leftPrefix) && isLeft && rightByKey.TryGetValue(matchKey, out rightIdx) && !consumed.Contains(rightIdx))
-                    {
-                        consumed.Add(cl);
-                        consumed.Add(rightIdx);
-                        string rightPrefix = rightPrefixByKey[matchKey];
-                        string combinedName = (leftPrefix.Length > 0 && rightPrefix.Length > 0)
-                            ? string.Format("{0}-{1}-{2}", leftPrefix, rightPrefix, matchKey)
-                            : matchKey;
-                        string rightRawName = channelList.Items[rightIdx].ToString();
-                        targets.Add(new OutputTarget
-                        {
-                            LeftIndex = cl,
-                            RightIndex = rightIdx,
-                            DisplayName = combinedName,
-                            FileName = SanitizeFileName(combinedName, "Stereo_" + (cl + 1).ToString("D2")) + ".wav",
-                            LeftFileName = SanitizeFileName(rawName, (cl + 1).ToString("D2") + "-") + ".wav",
-                            RightFileName = SanitizeFileName(rightRawName, (rightIdx + 1).ToString("D2") + "-") + ".wav"
-                        });
-                        continue;
-                    }
-                    consumed.Add(cl);
-                    targets.Add(new OutputTarget
-                    {
-                        LeftIndex = cl,
-                        DisplayName = rawName,
-                        FileName = SanitizeFileName(rawName, (cl + 1).ToString("D2") + "-") + ".wav"
-                    });
-                }
-            }
-            else
-            {
-                foreach (int cl in indices)
-                {
-                    string rawName = channelList.Items[cl].ToString();
-                    targets.Add(new OutputTarget
-                    {
-                        LeftIndex = cl,
-                        DisplayName = rawName,
-                        FileName = SanitizeFileName(rawName, (cl + 1).ToString("D2") + "-") + ".wav"
-                    });
-                }
-            }
-
-            return targets.ToArray();
-        }
-
-        private void btnProcess_Click(object sender, EventArgs ef)
+        private async void btnProcess_Click(object sender, EventArgs ef)
         {
             if (!isValidated)
             {
@@ -1061,13 +812,23 @@ namespace X_Live_SD_Splitter
                 return;
             }
 
-            OutputTarget[] targets = BuildOutputTargets(chkStereoPairs.Checked);
+            var allNames = new List<string>(channelList.Items.Count);
+            foreach (object item in channelList.Items)
+                allNames.Add(item.ToString());
+            var selectedIndices = new List<int>(channelList.CheckedIndices.Count);
+            foreach (int cl in channelList.CheckedIndices)
+                selectedIndices.Add(cl);
+
+            OutputTarget[] targets = WavSplitter.BuildOutputTargets(allNames, selectedIndices, chkStereoPairs.Checked);
             SessionOutputMode sessionMode = (SessionOutputMode)Math.Max(0, cmbSessionMode.SelectedIndex);
 
+            outputFolderOpener.UseDescriptionForTitle = true;
+            outputFolderOpener.Description = "Select output folder for split WAV files";
             if (!string.IsNullOrEmpty(lastOutputDir) && Directory.Exists(lastOutputDir))
                 outputFolderOpener.SelectedPath = lastOutputDir;
             if (outputFolderOpener.ShowDialog() != DialogResult.OK)
                 return;
+
             string selectedRoot = outputFolderOpener.SelectedPath;
             lastOutputDir = selectedRoot;
             SaveLastDirectories(lastCardDir, lastOutputDir, lastSceneDir);
@@ -1081,26 +842,15 @@ namespace X_Live_SD_Splitter
                     DataGridViewRow dr = gridSdCards.Rows[r];
                     if (dr.Cells[1].Value == null)
                         continue;
-                    string baseName = "SD" + r;
-                    if (dr.Cells[1].Tag is uint)
-                    {
-                        DateTime dt;
-                        if (TryDecodeFatDateTime((uint)dr.Cells[1].Tag, out dt))
-                            baseName = dt.ToString("yyyy-MM-dd_HHmmss");
-                    }
+                    string baseName = dr.Cells[1].Tag is uint ts
+                        ? XLiveSession.FormatSessionFolderName(ts, "SD" + r)
+                        : "SD" + r;
                     if (usedNames.Contains(baseName))
-                        baseName = baseName + "_SD" + r;
+                        baseName = $"{baseName}_SD{r}";
                     usedNames.Add(baseName);
 
                     string dp = (string)dr.Cells[6].Value;
-                    var sessionFiles = new List<string>();
-                    int fileCnt = (int)dr.Cells[4].Value;
-                    for (int x = 1; x <= fileCnt; x++)
-                    {
-                        string fName = Path.Combine(dp, "000000" + Hexify(x) + ".WAV");
-                        if (File.Exists(fName))
-                            sessionFiles.Add(fName);
-                    }
+                    var sessionFiles = XLiveSession.GetWavFilePaths(dp, (int)dr.Cells[4].Value, out _);
                     if (sessionFiles.Count == 0)
                         continue;
 
@@ -1116,7 +866,7 @@ namespace X_Live_SD_Splitter
             else
             {
                 string sessionBaseName = GetSessionBaseName();
-                string p = (sessionMode == SessionOutputMode.CombineSubfolder)
+                string p = sessionMode == SessionOutputMode.CombineSubfolder
                     ? Path.Combine(selectedRoot, sessionBaseName)
                     : selectedRoot;
                 var files = new string[fileList.Items.Count];
@@ -1145,7 +895,7 @@ namespace X_Live_SD_Splitter
                     if ((ulong)sj.TotalFrames * 3UL * (uint)t.ChannelCount + 36UL > uint.MaxValue)
                     {
                         MessageBox.Show(
-                            string.Format("Session '{0}' output file '{1}' ({2}) exceeds the 4 GB standard WAV limit.", sj.SessionBaseName, t.FileName, t.IsStereo ? "stereo" : "mono"),
+                            $"Session '{sj.SessionBaseName}' output file '{t.FileName}' ({(t.IsStereo ? "stereo" : "mono")}) exceeds the 4 GB standard WAV limit.",
                             "Output Too Large",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error);
@@ -1170,20 +920,19 @@ namespace X_Live_SD_Splitter
             if (existingCount > 0)
             {
                 var choice = MessageBox.Show(
-                    string.Format("{0} output file(s) already exist across {1} target folder(s) under:\n{2}\n\nYes: Overwrite existing files\nNo: Skip existing files\nCancel: Abort", existingCount, subJobs.Count, selectedRoot),
+                    $"{existingCount} output file(s) already exist across {subJobs.Count} target folder(s) under:\n{selectedRoot}\n\nYes: Overwrite existing files\nNo: Skip existing files\nCancel: Abort",
                     "Existing Files Found",
                     MessageBoxButtons.YesNoCancel,
                     MessageBoxIcon.Question);
                 if (choice == DialogResult.Cancel)
                     return;
-                overwriteExisting = (choice == DialogResult.Yes);
+                overwriteExisting = choice == DialogResult.Yes;
             }
 
-            ObjectDelegate del = new ObjectDelegate(writeLog);
             if (subJobs.Count == 1)
-                del.Invoke(DateTime.Now + " Saving to " + subJobs[0].OutputDirectory);
+                WriteLog($"{DateTime.Now} Saving to {subJobs[0].OutputDirectory}");
             else
-                del.Invoke(string.Format("{0} Splitting {1} separate session(s) under {2}", DateTime.Now, subJobs.Count, selectedRoot));
+                WriteLog($"{DateTime.Now} Splitting {subJobs.Count} separate session(s) under {selectedRoot}");
 
             var job = new SplitJob
             {
@@ -1195,586 +944,103 @@ namespace X_Live_SD_Splitter
                 ProjectExport = (ProjectExportFormat)Math.Max(0, cmbProjectExport.SelectedIndex)
             };
 
-            bw = new BackgroundWorker();
-            bw.WorkerReportsProgress = true;
-            bw.WorkerSupportsCancellation = true;
-            bw.RunWorkerCompleted += Bw_RunWorkerCompleted;
-            bw.ProgressChanged += Bw_Update1;
-            bw.DoWork += (obj, e) => DoIt(obj, e, job, del);
-
-            btnAddCard.Enabled = false;
-            btnRemoveCard.Enabled = false;
-            btnImportX32.Enabled = false;
-            btnValidate.Enabled = false;
-            btnProcess.Enabled = false;
-            btnCheckAllChannels.Enabled = false;
-            btnClearAllChannels.Enabled = false;
-            gridSdCards.Enabled = false;
+            SetUiBusy(true);
+            splitCts = new CancellationTokenSource();
             if (pf.IsDisposed)
                 pf = new progressForm();
             pf.CancelRequested -= Pf_CancelRequested;
             pf.CancelRequested += Pf_CancelRequested;
             pf.ResetForRun();
             pf.Show();
-            bw.RunWorkerAsync();
+
+            var progress = new Progress<SplitProgress>(UpdateProgress);
+
+            try
+            {
+                await WavSplitter.SplitAsync(job, progress, WriteLog, splitCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                WriteLog($"{DateTime.Now} Splitting cancelled.");
+            }
+            catch (Exception ex)
+            {
+                WriteLog($"{DateTime.Now} Error: {ex.Message}");
+                MessageBox.Show("An error occurred while splitting:\n" + ex.Message, "Split Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                splitCts.Dispose();
+                splitCts = null;
+                if (pf != null && !pf.IsDisposed)
+                {
+                    pf.CancelRequested -= Pf_CancelRequested;
+                    pf.Close();
+                }
+                SetUiBusy(false);
+            }
         }
 
         private void Pf_CancelRequested(object sender, EventArgs e)
         {
-            if (bw != null && bw.IsBusy)
-                bw.CancelAsync();
+            splitCts?.Cancel();
         }
 
-
-        private void Bw_Update1(object sender, ProgressChangedEventArgs s)
+        private void UpdateProgress(SplitProgress p)
         {
-            Bwu z = s.UserState as Bwu;
-            if (z != null)
-                Bw_Update(z.Flag, z.s, z.i1, z.i2);
-        }
-
-        private void Bw_Update(int Flag, string s, int i1 = -1, int i2 = -1)
-        {
-            if (Flag == 1)
+            if (p == null || pf == null || pf.IsDisposed)
+                return;
+            if (p.Bar == 1)
             {
-                if (i2 >= 0)
-                {
-                    pf.SetBar1(i1, i2);
-                }
-                else
-                {
-                    if (i1 >= 0)
-                        pf.SetBar1(i1);
-                }
-                if (s.Length > 0)
-                    pf.SetText1(s);
+                if (p.Maximum >= 0) pf.SetBar1(p.Value, p.Maximum);
+                else if (p.Value >= 0) pf.SetBar1(p.Value);
+                if (!string.IsNullOrEmpty(p.Text)) pf.SetText1(p.Text);
             }
-            if (Flag == 2)
+            else if (p.Bar == 2)
             {
-                if (i2 >= 0)
-                {
-                    pf.SetBar2(i1, i2);
-                }
-                else
-                {
-                    if (i1 >= 0)
-                        pf.SetBar2(i1);
-                }
-                if (s.Length > 0)
-                    pf.SetText2(s);
+                if (p.Maximum >= 0) pf.SetBar2(p.Value, p.Maximum);
+                else if (p.Value >= 0) pf.SetBar2(p.Value);
+                if (!string.IsNullOrEmpty(p.Text)) pf.SetText2(p.Text);
             }
         }
 
-        private void Bw_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
+        private void SetUiBusy(bool busy)
         {
-            DoIt_Done();
-            if (e.Cancelled)
-            {
-                writeLog(DateTime.Now + " Splitting cancelled.");
-            }
-            else if (e.Error != null)
-            {
-                writeLog(DateTime.Now + " Error: " + e.Error.Message);
-                MessageBox.Show("An error occurred while splitting:\n" + e.Error.Message, "Split Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            bool enabled = !busy;
+            btnAddCard.Enabled = enabled;
+            btnRemoveCard.Enabled = enabled;
+            btnImportX32.Enabled = enabled;
+            btnValidate.Enabled = enabled;
+            btnProcess.Enabled = enabled;
+            btnCheckAllChannels.Enabled = enabled;
+            btnClearAllChannels.Enabled = enabled;
+            gridSdCards.Enabled = enabled;
         }
 
-        private sealed class ActiveWriter
-        {
-            public OutputTarget Target { get; set; }
-            public BinaryWriter Writer { get; set; }
-            public int MaxAbs { get; set; }
-        }
+        #endregion
 
-        void DoIt(object sender, DoWorkEventArgs e, SplitJob job, ObjectDelegate del)
-        {
-            BackgroundWorker worker = (BackgroundWorker)sender;
-            var sw = Stopwatch.StartNew();
+        #region Channel List & Logging
 
-            const int fixedBufferSeconds = 2;
-            int bufferFrames = Math.Max(1, fixedBufferSeconds * (int)job.SampleRate);
-            int frameSize = job.ChannelCount * 4;
-            const int outBufferSize = 64 * 1024;
-
-            int totalFilesAllJobs = 0;
-            foreach (SplitSubJob sj in job.SubJobs)
-                totalFilesAllJobs += sj.Files.Length;
-
-            int totalWritten = 0;
-            int totalSkipped = 0;
-            int tick = 0;
-            worker.ReportProgress(0, new Bwu(2, "", tick++, totalFilesAllJobs));
-
-            byte[] block = new byte[bufferFrames * frameSize];
-            byte[] intBuf = new byte[bufferFrames * 6]; // up to stereo 24-bit per frame
-
-            foreach (SplitSubJob subJob in job.SubJobs)
-            {
-                if (worker.CancellationPending)
-                {
-                    e.Cancel = true;
-                    return;
-                }
-
-                if (job.SubJobs.Length > 1)
-                    del.Invoke(string.Format("{0} === Session {1} -> {2} ===", DateTime.Now, subJob.SessionBaseName, subJob.OutputDirectory));
-
-                var writers = new List<ActiveWriter>(job.Targets.Length);
-                try
-                {
-                    foreach (OutputTarget target in job.Targets)
-                    {
-                        string outPath = Path.Combine(subJob.OutputDirectory, target.FileName);
-                        if (!job.OverwriteExisting && File.Exists(outPath))
-                        {
-                            totalSkipped++;
-                            del.Invoke(DateTime.Now + " Skipped existing file -> " + outPath);
-                            continue;
-                        }
-                        FileMode mode = job.OverwriteExisting ? FileMode.Create : FileMode.CreateNew;
-                        if (job.OverwriteExisting)
-                        {
-                            DeletePeakFilesForAudio(outPath, del);
-                            if (target.IsStereo)
-                            {
-                                if (!string.IsNullOrEmpty(target.LeftFileName))
-                                    DeletePeakFilesForAudio(Path.Combine(subJob.OutputDirectory, target.LeftFileName), del);
-                                if (!string.IsNullOrEmpty(target.RightFileName))
-                                    DeletePeakFilesForAudio(Path.Combine(subJob.OutputDirectory, target.RightFileName), del);
-                            }
-                        }
-                        var outStream = new FileStream(outPath, mode, FileAccess.Write, FileShare.None, outBufferSize);
-                        writers.Add(new ActiveWriter
-                        {
-                            Target = target,
-                            Writer = new BinaryWriter(outStream),
-                            MaxAbs = 0
-                        });
-                    }
-
-                    totalWritten += writers.Count;
-
-                    if (writers.Count > 0)
-                    {
-                        foreach (ActiveWriter aw in writers)
-                        {
-                            ushort numChannels = (ushort)aw.Target.ChannelCount;
-                            uint dataLen = subJob.TotalFrames * 3u * numChannels;
-                            uint totalLen = dataLen + 36u;
-                            Write_Wav_Header(aw.Writer, job.SampleRate, numChannels, totalLen, dataLen);
-                        }
-
-                        foreach (string f in subJob.Files)
-                        {
-                            if (worker.CancellationPending)
-                            {
-                                e.Cancel = true;
-                                return;
-                            }
-                            worker.ReportProgress(0, new Bwu(2, f, -1, -1));
-                            const int fileStreamBufferSize = 256 * 1024;
-                            using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read, fileStreamBufferSize, FileOptions.SequentialScan))
-                            using (BinaryReader br = new BinaryReader(fs))
-                            {
-                                br.ReadBytes(32760);
-                                string head = new string(br.ReadChars(4));
-                                uint dataChunk = br.ReadUInt32(); // read the data chunk size
-                                uint totalFileFrames = dataChunk / (uint)frameSize;
-                                del.Invoke(DateTime.Now + " Processing->" + f);
-
-                                for (uint r = 0; r < totalFileFrames; r += (uint)bufferFrames)
-                                {
-                                    if (worker.CancellationPending)
-                                    {
-                                        e.Cancel = true;
-                                        return;
-                                    }
-                                    int toRead = (int)Math.Min(bufferFrames, totalFileFrames - r);
-                                    int bytesNeeded = toRead * frameSize;
-                                    int bytesRead = 0;
-                                    while (bytesRead < bytesNeeded)
-                                    {
-                                        int n = fs.Read(block, bytesRead, bytesNeeded - bytesRead);
-                                        if (n == 0) break;
-                                        bytesRead += n;
-                                    }
-                                    int framesRead = bytesRead / frameSize;
-                                    if (framesRead == 0) break;
-
-                                    foreach (ActiveWriter aw in writers)
-                                    {
-                                        int maxAbs = aw.MaxAbs;
-                                        if (aw.Target.IsStereo)
-                                        {
-                                            int leftOff = 1 + aw.Target.LeftIndex * 4;
-                                            int rightOff = 1 + aw.Target.RightIndex * 4;
-                                            for (int xy = 0; xy < framesRead; xy++)
-                                            {
-                                                int baseOff = xy * frameSize;
-                                                int lo = baseOff + leftOff;
-                                                int ro = baseOff + rightOff;
-                                                int d = xy * 6;
-                                                byte lb0 = block[lo];
-                                                byte lb1 = block[lo + 1];
-                                                byte lb2 = block[lo + 2];
-                                                byte rb0 = block[ro];
-                                                byte rb1 = block[ro + 1];
-                                                byte rb2 = block[ro + 2];
-                                                intBuf[d] = lb0;
-                                                intBuf[d + 1] = lb1;
-                                                intBuf[d + 2] = lb2;
-                                                intBuf[d + 3] = rb0;
-                                                intBuf[d + 4] = rb1;
-                                                intBuf[d + 5] = rb2;
-
-                                                int ls = ((sbyte)lb2 << 16) | (lb1 << 8) | lb0;
-                                                int la = ls < 0 ? -ls : ls;
-                                                if (la > maxAbs) maxAbs = la;
-                                                int rs = ((sbyte)rb2 << 16) | (rb1 << 8) | rb0;
-                                                int ra = rs < 0 ? -rs : rs;
-                                                if (ra > maxAbs) maxAbs = ra;
-                                            }
-                                            aw.Writer.Write(intBuf, 0, framesRead * 6);
-                                        }
-                                        else
-                                        {
-                                            int srcOffset = 1 + aw.Target.LeftIndex * 4; // skip low byte, take 3 bytes per channel
-                                            for (int xy = 0; xy < framesRead; xy++)
-                                            {
-                                                int off = xy * frameSize + srcOffset;
-                                                int d = xy * 3;
-                                                byte b0 = block[off];
-                                                byte b1 = block[off + 1];
-                                                byte b2 = block[off + 2];
-                                                intBuf[d] = b0;
-                                                intBuf[d + 1] = b1;
-                                                intBuf[d + 2] = b2;
-
-                                                int sample = ((sbyte)b2 << 16) | (b1 << 8) | b0;
-                                                int abs = sample < 0 ? -sample : sample;
-                                                if (abs > maxAbs) maxAbs = abs;
-                                            }
-                                            aw.Writer.Write(intBuf, 0, framesRead * 3);
-                                        }
-                                        aw.MaxAbs = maxAbs;
-                                    }
-
-                                    worker.ReportProgress(0, new Bwu(1, (r + framesRead) + " of " + totalFileFrames, (int)(r + framesRead), (int)totalFileFrames));
-                                }
-
-                                worker.ReportProgress(0, new Bwu(1, totalFileFrames + " of " + totalFileFrames, (int)totalFileFrames, -1));
-                            }
-                            worker.ReportProgress(0, new Bwu(2, tick + " of " + totalFilesAllJobs, tick++, -1));
-                            del.Invoke(DateTime.Now + " Complete->" + f);
-                        }
-                    }
-                    else
-                    {
-                        foreach (string f in subJob.Files)
-                        {
-                            worker.ReportProgress(0, new Bwu(2, tick + " of " + totalFilesAllJobs, tick++, -1));
-                        }
-                    }
-                }
-                finally
-                {
-                    foreach (ActiveWriter aw in writers)
-                    {
-                        if (aw.Writer != null)
-                            aw.Writer.Dispose();
-                    }
-                }
-
-                if (writers.Count > 0)
-                {
-                    del.Invoke(job.SubJobs.Length > 1
-                        ? string.Format("--- Peak Levels ({0}) ---", subJob.SessionBaseName)
-                        : "--- Peak Levels ---");
-                    foreach (ActiveWriter aw in writers)
-                    {
-                        string peakText;
-                        if (aw.MaxAbs == 0)
-                        {
-                            peakText = "-inf dBFS [SILENT]";
-                        }
-                        else
-                        {
-                            double dbfs = 20.0 * Math.Log10(aw.MaxAbs / 8388608.0);
-                            string clipFlag = aw.MaxAbs >= 8388607 ? " [CLIP]" : "";
-                            peakText = string.Format(CultureInfo.InvariantCulture, "{0:0.0} dBFS{1}", dbfs, clipFlag);
-                        }
-                        string mode = aw.Target.IsStereo ? " (stereo)" : "";
-                        del.Invoke(string.Format("  {0}{1}: {2}", aw.Target.DisplayName, mode, peakText));
-                    }
-                }
-
-                // Always write/update the project file for all selected targets (even when WAVs were skipped)
-                if (job.Targets.Length > 0 && job.ProjectExport != ProjectExportFormat.None)
-                {
-                    switch (job.ProjectExport)
-                    {
-                        case ProjectExportFormat.ReaperRpp:
-                            {
-                                string rppPath = Path.Combine(subJob.OutputDirectory, subJob.SessionBaseName + ".rpp");
-                                WriteReaperProject(rppPath, job, subJob);
-                                del.Invoke(DateTime.Now + " Created Reaper project -> " + rppPath);
-                                break;
-                            }
-                        case ProjectExportFormat.Fcpxml:
-                            {
-                                string fcpxmlPath = Path.Combine(subJob.OutputDirectory, subJob.SessionBaseName + ".fcpxml");
-                                WriteFcpxmlProject(fcpxmlPath, job, subJob);
-                                del.Invoke(DateTime.Now + " Created FCPXML timeline -> " + fcpxmlPath);
-                                break;
-                            }
-                        case ProjectExportFormat.Ardour:
-                            {
-                                string ardourPath = Path.Combine(subJob.OutputDirectory, subJob.SessionBaseName + ".ardour");
-                                WriteArdourProject(ardourPath, job, subJob);
-                                del.Invoke(DateTime.Now + " Created Ardour session -> " + ardourPath);
-                                break;
-                            }
-                    }
-                }
-            }
-
-            sw.Stop();
-            del.Invoke(string.Format("{0} Splitting Complete! Wrote {1} file(s), skipped {2}, elapsed {3:mm\\:ss}.", DateTime.Now, totalWritten, totalSkipped, sw.Elapsed));
-        }
-
-        private static void DeletePeakFilesForAudio(string wavPath, ObjectDelegate del)
-        {
-            string dir = Path.GetDirectoryName(wavPath);
-            string fileName = Path.GetFileName(wavPath);
-            string noExt = Path.GetFileNameWithoutExtension(wavPath);
-            string peaksDir = Path.Combine(dir, "peaks");
-            string[] candidates = new string[]
-            {
-                wavPath + ".reapeaks",
-                Path.ChangeExtension(wavPath, ".reapeaks"),
-                Path.Combine(peaksDir, fileName + ".reapeaks"),
-                Path.Combine(peaksDir, noExt + ".reapeaks")
-            };
-            foreach (string peakFile in candidates)
-            {
-                try
-                {
-                    if (File.Exists(peakFile))
-                    {
-                        File.Delete(peakFile);
-                        del.Invoke(DateTime.Now + " Removed stale peak file -> " + peakFile);
-                    }
-                }
-                catch
-                {
-                }
-            }
-        }
-
-        private static string EscapeRppString(string value)
-        {
-            return (value ?? "").Replace("\"", "'");
-        }
-
-        private static void WriteReaperProject(string rppPath, SplitJob job, SplitSubJob subJob)
-        {
-            double lengthSec = (double)subJob.TotalFrames / job.SampleRate;
-            using (var sw = new StreamWriter(rppPath, false, System.Text.Encoding.UTF8))
-            {
-                sw.WriteLine("<REAPER_PROJECT 0.1 \"6.0\" 0");
-                sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "  SAMPLERATE {0} 0 0", job.SampleRate));
-                foreach (OutputTarget target in job.Targets)
-                {
-                    string trackName = EscapeRppString(target.DisplayName);
-                    string fileName = EscapeRppString(target.FileName);
-                    sw.WriteLine("  <TRACK");
-                    sw.WriteLine(string.Format("    NAME \"{0}\"", trackName));
-                    sw.WriteLine("    <ITEM");
-                    sw.WriteLine("      POSITION 0");
-                    sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "      LENGTH {0:0.000000}", lengthSec));
-                    sw.WriteLine(string.Format("      NAME \"{0}\"", fileName));
-                    sw.WriteLine("      <SOURCE WAVE");
-                    sw.WriteLine(string.Format("        FILE \"{0}\"", fileName));
-                    sw.WriteLine("      >");
-                    sw.WriteLine("    >");
-                    sw.WriteLine("  >");
-                }
-                sw.WriteLine(">");
-            }
-        }
-
-        private static string EscapeXml(string value)
-        {
-            return System.Security.SecurityElement.Escape(value ?? "");
-        }
-
-        private static void WriteFcpxmlProject(string fcpxmlPath, SplitJob job, SplitSubJob subJob)
-        {
-            string dur = string.Format(CultureInfo.InvariantCulture, "{0}/{1}s", subJob.TotalFrames, job.SampleRate);
-            using (var sw = new StreamWriter(fcpxmlPath, false, System.Text.Encoding.UTF8))
-            {
-                sw.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-                sw.WriteLine("<!DOCTYPE fcpxml>");
-                sw.WriteLine("<fcpxml version=\"1.8\">");
-                sw.WriteLine("  <resources>");
-                sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "    <format id=\"r1\" name=\"AudioOnly\" frameDuration=\"1/{0}s\"/>", job.SampleRate));
-                for (int i = 0; i < job.Targets.Length; i++)
-                {
-                    OutputTarget target = job.Targets[i];
-                    string id = "r" + (i + 2);
-                    string uri = new Uri(Path.Combine(subJob.OutputDirectory, target.FileName)).AbsoluteUri;
-                    sw.WriteLine(string.Format(
-                        CultureInfo.InvariantCulture,
-                        "    <asset id=\"{0}\" name=\"{1}\" src=\"{2}\" start=\"0s\" duration=\"{3}\" hasAudio=\"1\" audioSources=\"1\" audioChannels=\"{4}\" audioRate=\"{5}\"/>",
-                        id,
-                        EscapeXml(target.DisplayName),
-                        EscapeXml(uri),
-                        dur,
-                        target.ChannelCount,
-                        job.SampleRate));
-                }
-                sw.WriteLine("  </resources>");
-                sw.WriteLine("  <library>");
-                sw.WriteLine(string.Format("    <event name=\"{0}\">", EscapeXml(subJob.SessionBaseName)));
-                sw.WriteLine(string.Format("      <project name=\"{0}\">", EscapeXml(subJob.SessionBaseName)));
-                sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "        <sequence format=\"r1\" duration=\"{0}\" audioRate=\"{1}\">", dur, job.SampleRate));
-                sw.WriteLine("          <spine>");
-                if (job.Targets.Length > 0)
-                {
-                    OutputTarget first = job.Targets[0];
-                    sw.WriteLine(string.Format("            <asset-clip name=\"{0}\" ref=\"r2\" offset=\"0s\" start=\"0s\" duration=\"{1}\">", EscapeXml(first.DisplayName), dur));
-                    for (int i = 1; i < job.Targets.Length; i++)
-                    {
-                        OutputTarget target = job.Targets[i];
-                        sw.WriteLine(string.Format("              <asset-clip name=\"{0}\" ref=\"r{1}\" lane=\"{2}\" offset=\"0s\" start=\"0s\" duration=\"{3}\"/>", EscapeXml(target.DisplayName), i + 2, -i, dur));
-                    }
-                    sw.WriteLine("            </asset-clip>");
-                }
-                sw.WriteLine("          </spine>");
-                sw.WriteLine("        </sequence>");
-                sw.WriteLine("      </project>");
-                sw.WriteLine("    </event>");
-                sw.WriteLine("  </library>");
-                sw.WriteLine("</fcpxml>");
-            }
-        }
-
-        private static void WriteArdourProject(string ardourPath, SplitJob job, SplitSubJob subJob)
-        {
-            using (var sw = new StreamWriter(ardourPath, false, System.Text.Encoding.UTF8))
-            {
-                sw.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-                sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "<Session version=\"7000\" name=\"{0}\" sample-rate=\"{1}\">", EscapeXml(subJob.SessionBaseName), job.SampleRate));
-                sw.WriteLine("  <Sources>");
-                for (int i = 0; i < job.Targets.Length; i++)
-                {
-                    OutputTarget target = job.Targets[i];
-                    sw.WriteLine(string.Format(
-                        CultureInfo.InvariantCulture,
-                        "    <Source name=\"{0}\" type=\"audio\" id=\"{1}\" channel=\"0\" origin=\"{2}\"/>",
-                        EscapeXml(target.FileName),
-                        100 + i,
-                        EscapeXml(target.FileName)));
-                }
-                sw.WriteLine("  </Sources>");
-                sw.WriteLine("  <Routes>");
-                for (int i = 0; i < job.Targets.Length; i++)
-                {
-                    OutputTarget target = job.Targets[i];
-                    sw.WriteLine(string.Format(
-                        CultureInfo.InvariantCulture,
-                        "    <Route id=\"{0}\" name=\"{1}\" default-type=\"audio\" active=\"1\" audio-channels=\"{2}\"/>",
-                        200 + i,
-                        EscapeXml(target.DisplayName),
-                        target.ChannelCount));
-                }
-                sw.WriteLine("  </Routes>");
-                sw.WriteLine("  <Playlists>");
-                for (int i = 0; i < job.Targets.Length; i++)
-                {
-                    OutputTarget target = job.Targets[i];
-                    sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "    <Playlist id=\"{0}\" name=\"{1}\" type=\"audio\">", 300 + i, EscapeXml(target.DisplayName)));
-                    sw.WriteLine(string.Format(
-                        CultureInfo.InvariantCulture,
-                        "      <Region id=\"{0}\" name=\"{1}\" type=\"audio\" start=\"0\" length=\"{2}\" position=\"0\" source-0=\"{3}\"/>",
-                        400 + i,
-                        EscapeXml(target.DisplayName),
-                        subJob.TotalFrames,
-                        100 + i));
-                    sw.WriteLine("    </Playlist>");
-                }
-                sw.WriteLine("  </Playlists>");
-                sw.WriteLine("</Session>");
-            }
-        }
-
-        private void Write_Wav_Header(BinaryWriter b, uint sampleRate, ushort numChannels, uint totalLen, uint dataLen)
-        {
-            const ushort bitsPerSample = 24;
-            ushort blockAlign = (ushort)(numChannels * (bitsPerSample / 8));
-            uint byteRate = sampleRate * blockAlign;
-
-            byte[] riff = new byte[] { 0x52, 0x49, 0x46, 0x46 }; // "RIFF"
-            byte[] waveFmt = new byte[] { 0x57, 0x41, 0x56, 0x45, 0x66, 0x6D, 0x74, 0x20, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00 }; // "WAVEfmt " + size(16) + PCM(1)
-            byte[] dataTag = new byte[] { 0x64, 0x61, 0x74, 0x61 }; // "data"
-
-            b.Write(riff);
-            b.Write(totalLen);
-            b.Write(waveFmt);
-            b.Write(numChannels);
-            b.Write(sampleRate);
-            b.Write(byteRate);
-            b.Write(blockAlign);
-            b.Write(bitsPerSample);
-            b.Write(dataTag);
-            b.Write(dataLen);
-        }
-
-        private void gridSdCards_RowsAdded(object sender, DataGridViewRowsAddedEventArgs e)
-        {
-            isValidated = false;
-        }
-
-        private void gridSdCards_RowsRemoved(object sender, DataGridViewRowsRemovedEventArgs e)
-        {
-            isValidated = false;
-        }
-
-        private void writeLog(object obj)
+        private void WriteLog(string text)
         {
             if (InvokeRequired)
             {
-
-                // we then create the delegate again
-                // if you've made it global then you won't need to do this
-                ObjectDelegate method = new ObjectDelegate(writeLog);
-                // we then simply invoke it and return
-                Invoke(method, obj);
+                BeginInvoke(new Action<string>(WriteLog), text);
                 return;
             }
-            // ok so now we're here, this means we're able to update the control
-            // so we unbox the object into a string
-            string text = (string)obj;
-            logBox.AppendText( text + "\r\n");
-            //logBox.p
+            logBox.AppendText(text + "\r\n");
         }
 
         private void btnCheckAllChannels_Click(object sender, EventArgs e)
         {
-
             for (int i = 0; i < channelList.Items.Count; i++)
-            {
                 channelList.SetItemChecked(i, true);
-            }
         }
 
         private void btnClearAllChannels_Click(object sender, EventArgs e)
         {
             for (int i = 0; i < channelList.Items.Count; i++)
-            {
                 channelList.SetItemChecked(i, false);
-            }
-
         }
 
         private string PromptTextAtEnd(string prompt, string title, string defaultValue)
@@ -1813,6 +1079,7 @@ namespace X_Live_SD_Splitter
                 form.AcceptButton = btnOk;
                 form.CancelButton = btnCancel;
                 form.Controls.AddRange(new Control[] { label, textBox, btnOk, btnCancel });
+                ApplyDarkModeIfEnabled(form);
                 form.Shown += (s, ev) =>
                 {
                     textBox.Focus();
@@ -1831,7 +1098,7 @@ namespace X_Live_SD_Splitter
             int idx = channelList.SelectedIndex;
             int chNum = idx + 1;
             string currentText = channelList.Items[idx].ToString();
-            string s = PromptTextAtEnd("Enter name for channel " + chNum.ToString("D2") + ":", "Name Channel " + chNum.ToString("D2"), currentText);
+            string s = PromptTextAtEnd($"Enter name for channel {chNum:D2}:", $"Name Channel {chNum:D2}", currentText);
             if (s != null)
             {
                 if (s.Length > 0)
@@ -1842,10 +1109,7 @@ namespace X_Live_SD_Splitter
             }
         }
 
-        private void channelList_DoubleClick(object sender, EventArgs e)
-        {
-            RenameSelectedChannel();
-        }
+        private void channelList_DoubleClick(object sender, EventArgs e) => RenameSelectedChannel();
 
         private void channelList_KeyDown(object sender, KeyEventArgs e)
         {
@@ -1857,21 +1121,6 @@ namespace X_Live_SD_Splitter
             }
         }
 
-        private void DoIt_Done()
-        {
-            btnAddCard.Enabled = true;
-            btnRemoveCard.Enabled = true;
-            btnImportX32.Enabled = true;
-            btnValidate.Enabled = true;
-            btnProcess.Enabled = true;
-            btnCheckAllChannels.Enabled = true;
-            btnClearAllChannels.Enabled = true;
-            gridSdCards.Enabled = true;
-            if (pf != null && !pf.IsDisposed)
-            {
-                pf.CancelRequested -= Pf_CancelRequested;
-                pf.Close();
-            }
-        }
+        #endregion
     }
 }
