@@ -14,7 +14,8 @@ namespace X_Live_SD_Splitter
         {
             InitializeComponent();
             var version = Assembly.GetExecutingAssembly().GetName().Version;
-            Text = string.Format("XLive SD Splitter  v{0}.{1}.{2}-{3}", version.Major, version.Minor, version.Build, version.Revision);
+            DateTime buildTime = new DateTime(2000, 1, 1).AddDays(version.Build).AddSeconds(version.Revision * 2);
+            Text = string.Format("XLive SD Splitter  v{0}.{1}.{2}-{3} ({4:yyyy-MM-dd HH:mm})", version.Major, version.Minor, version.Build, version.Revision, buildTime);
             RefreshPresetList();
         }
 
@@ -41,6 +42,14 @@ namespace X_Live_SD_Splitter
                 presetCombo.SelectedIndex = 0;
         }
 
+        private static string SanitizeFileName(string name, string fallback = "Preset")
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return fallback;
+            string safe = string.Join("_", name.Split(Path.GetInvalidFileNameChars())).Trim();
+            return string.IsNullOrEmpty(safe) ? fallback : safe;
+        }
+
         private void btnSavePreset_Click(object sender, EventArgs e)
         {
             if (channelList.Items.Count == 0)
@@ -51,10 +60,9 @@ namespace X_Live_SD_Splitter
             string name = Microsoft.VisualBasic.Interaction.InputBox("Enter a name for this channel preset:", "Save Preset", "My Preset", -1, -1);
             if (string.IsNullOrWhiteSpace(name))
                 return;
-            string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
-            if (string.IsNullOrEmpty(safeName)) safeName = "Preset";
+            string safeName = SanitizeFileName(name, "Preset");
             string dir = GetPresetDirectory();
-            string filePath = Path.Combine(dir, safeName.Trim() + ".txt");
+            string filePath = Path.Combine(dir, safeName + ".txt");
             var lines = new List<string>();
             for (int i = 0; i < channelList.Items.Count; i++)
             {
@@ -65,7 +73,7 @@ namespace X_Live_SD_Splitter
             RefreshPresetList();
             for (int i = 0; i < presetCombo.Items.Count; i++)
             {
-                if (string.Equals(presetCombo.Items[i].ToString(), safeName.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(presetCombo.Items[i].ToString(), safeName, StringComparison.OrdinalIgnoreCase))
                 {
                     presetCombo.SelectedIndex = i;
                     break;
@@ -86,10 +94,8 @@ namespace X_Live_SD_Splitter
                 MessageBox.Show("Select a preset from the list, or save one first.", "Load Preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            string name = presetCombo.SelectedItem.ToString();
-            string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
-            string filePath = Path.Combine(GetPresetDirectory(), safeName.Trim() + ".txt");
-            if (!File.Exists(filePath))
+            string filePath = GetSelectedPresetFilePath();
+            if (filePath == null || !File.Exists(filePath))
             {
                 MessageBox.Show("Preset file not found.", "Load Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
@@ -126,7 +132,7 @@ namespace X_Live_SD_Splitter
             if (presetCombo.SelectedItem == null) return null;
             string name = presetCombo.SelectedItem.ToString();
             if (string.IsNullOrWhiteSpace(name)) return null;
-            string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars())).Trim();
+            string safeName = SanitizeFileName(name, null);
             if (string.IsNullOrEmpty(safeName)) return null;
             return Path.Combine(GetPresetDirectory(), safeName + ".txt");
         }
@@ -148,8 +154,7 @@ namespace X_Live_SD_Splitter
             string newName = Microsoft.VisualBasic.Interaction.InputBox("Enter new name for this preset:", "Rename Preset", currentName, -1, -1);
             if (string.IsNullOrWhiteSpace(newName) || newName == currentName)
                 return;
-            string safeNew = string.Join("_", newName.Split(Path.GetInvalidFileNameChars())).Trim();
-            if (string.IsNullOrEmpty(safeNew)) safeNew = "Preset";
+            string safeNew = SanitizeFileName(newName, "Preset");
             string newPath = Path.Combine(GetPresetDirectory(), safeNew + ".txt");
             if (File.Exists(newPath))
             {
@@ -224,79 +229,64 @@ namespace X_Live_SD_Splitter
             }
         }
 
+        private sealed class ChannelTarget
+        {
+            public int Index { get; set; }
+            public string FileName { get; set; }
+        }
+
+        private sealed class SplitJob
+        {
+            public string OutputDirectory { get; set; }
+            public string[] Files { get; set; }
+            public ChannelTarget[] Channels { get; set; }
+            public int BufferSeconds { get; set; }
+            public uint SampleRate { get; set; }
+            public int ChannelCount { get; set; }
+            public uint TotalFrames { get; set; }
+        }
+
         BackgroundWorker bw;
         private progressForm pf = new progressForm();
         private delegate void ObjectDelegate(object obj);
         public static string Hexify(int x)
         {
-            switch (x)
-            {
-                case 1: return "01";
-                case 2: return "02";
-                case 3: return "03";
-                case 4: return "04";
-                case 5: return "05";
-                case 6: return "06";
-                case 7: return "07";
-                case 8: return "08";
-                case 9: return "09";
-                case 10: return "0A";
-                case 11: return "0B";
-                case 12: return "0C";
-                case 13: return "0D";
-                case 14: return "0E";
-                case 15: return "0F";
-                case 16: return "10";
-                case 17: return "11";
-                case 18: return "12";
-                case 19: return "13";
-                case 20: return "14";
-                case 21: return "15";
-                case 22: return "16";
-                case 23: return "17";
-                case 24: return "18";
-                case 25: return "19";
-                case 26: return "1A";
-                case 27: return "1B";
-                case 28: return "1C";
-                case 29: return "1D";
-                case 30: return "1E";
-                case 31: return "1F";
-                case 32: return "20";
-                case 33: return "21";
-                case 34: return "22";
-                case 35: return "23";
-                case 36: return "24";
-                case 37: return "25";
-                case 38: return "26";
-                case 39: return "27";
-                case 40: return "28";
-                case 41: return "29";
-                case 42: return "2A";
-                case 43: return "2B";
-                case 44: return "2C";
-                case 45: return "2D";
-                case 46: return "2E";
-                case 47: return "2F";
-
-                default: return "";
-            }
+            return x >= 0 ? x.ToString("X2") : "";
         }
 
-        uint totalFrames = new uint();
-        uint bitRate1 = new uint();
-        int channels1 = new int();
-        int bufferFact = new int();
-        List<byte[]> inBuf;
-        int bufferIter = new int();
+        uint totalFrames = 0;
+        uint bitRate1 = 0;
+        int channels1 = 0;
         bool isValidated = false;
-        bool bwInit = false;
         private void btnAddCard_Click(object sender, EventArgs e)
         {
             isValidated = false;
             if (sdCardOpener.ShowDialog() != DialogResult.OK)
                 return;
-            AddCardFromFile(sdCardOpener.FileName);
+            if (!AddCardFromFile(sdCardOpener.FileName))
+            {
+                MessageBox.Show("Could not read session header from:\n" + sdCardOpener.FileName, "Add Card", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string FormatSessionTimestamp(uint fatDateTime)
+        {
+            try
+            {
+                int date = (int)((fatDateTime >> 16) & 0xFFFF);
+                int time = (int)(fatDateTime & 0xFFFF);
+                int year = ((date >> 9) & 0x7F) + 1980;
+                int month = (date >> 5) & 0x0F;
+                int day = date & 0x1F;
+                int hour = (time >> 11) & 0x1F;
+                int minute = (time >> 5) & 0x3F;
+                int second = (time & 0x1F) * 2;
+                return new DateTime(year, month, day, hour, minute, second).ToString("yyyy-MM-dd HH:mm:ss");
+            }
+            catch
+            {
+                return fatDateTime.ToString("X8");
+            }
         }
 
         /// <summary>
@@ -311,17 +301,19 @@ namespace X_Live_SD_Splitter
             {
                 using (BinaryReader br = new BinaryReader(File.OpenRead(filePath)))
                 {
-                    uint s1 = br.ReadUInt32(); // session
+                    uint s1 = br.ReadUInt32(); // session (FAT/DOS date-time)
                     uint s2 = br.ReadUInt32(); // channels
-                    channels1 = (int)s2;
-                    uint s3 = br.ReadUInt32(); // bitrate
-                    bitRate1 = s3;
+                    uint s3 = br.ReadUInt32(); // sample rate
+                    if (s2 == 0 || s3 == 0)
+                        return false;
                     uint s4 = br.ReadUInt32(); // session again
                     uint s5 = br.ReadUInt32(); // files
                     uint s6 = br.ReadUInt32(); // something
                     uint s7 = br.ReadUInt32(); // total frames
-                    uint s8 = br.ReadUInt32(); // samples in file 1
-                    gridSdCards.Rows.Add("SD" + gridSdCards.RowCount, s1, (int)s2, (int)s3, (int)s5, (float)s7 / s3, Path.GetDirectoryName(filePath), s7);
+                    uint s8 = br.ReadUInt32(); // bytes per channel in file 1
+                    channels1 = (int)s2;
+                    bitRate1 = s3;
+                    gridSdCards.Rows.Add("SD" + gridSdCards.RowCount, FormatSessionTimestamp(s1), (int)s2, (int)s3, (int)s5, (float)s7 / s3, Path.GetDirectoryName(filePath), s7);
                 }
                 isValidated = false;
                 return true;
@@ -369,9 +361,19 @@ namespace X_Live_SD_Splitter
                 return;
             }
 
-            for (int x = 1; x <= (int)gridSdCards.Rows[0].Cells[2].Value; x++)
+            int expectedChannels = (int)gridSdCards.Rows[0].Cells[2].Value;
+            int expectedSampleRate = (int)gridSdCards.Rows[0].Cells[3].Value;
+            if (expectedChannels <= 0 || expectedSampleRate <= 0)
             {
+                MessageBox.Show("First card has invalid channel count or sample rate.", "Validate", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
 
+            channels1 = expectedChannels;
+            bitRate1 = (uint)expectedSampleRate;
+
+            for (int x = 1; x <= expectedChannels; x++)
+            {
                 channelList.Items.Add("Channel " + x.ToString("D2"), true);
             }
 
@@ -379,11 +381,22 @@ namespace X_Live_SD_Splitter
             {
                 if (dr.Cells[1].Value == null)
                     continue;
+                int cardChannels = (int)dr.Cells[2].Value;
+                int cardSampleRate = (int)dr.Cells[3].Value;
+                if (cardChannels != expectedChannels || cardSampleRate != expectedSampleRate)
+                {
+                    MessageBox.Show(
+                        string.Format("Card mismatch: expected {0} ch @ {1} Hz, found {2} ch @ {3} Hz.", expectedChannels, expectedSampleRate, cardChannels, cardSampleRate),
+                        "Validate",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return;
+                }
                 totalFrames += (uint)dr.Cells[7].Value;
                 string dp = (string)dr.Cells[6].Value;
                 for (int x = 1; x <= (int)dr.Cells[4].Value; x++)
                 {
-                    string fName = dp + "\\000000" + Hexify(x) + ".WAV";
+                    string fName = Path.Combine(dp, "000000" + Hexify(x) + ".WAV");
                     if (File.Exists(fName))
                     {
                         fileList.Items.Add(fName);
@@ -392,10 +405,10 @@ namespace X_Live_SD_Splitter
                         MessageBox.Show("File " + fName + " is invalid");
                 }
             }
-            TimeSpan t = TimeSpan.FromSeconds((float)totalFrames / bitRate1);
+            TimeSpan t = TimeSpan.FromSeconds((double)totalFrames / bitRate1);
 
             string answer = string.Format("{0:D2}h:{1:D2}m:{2:D2}s:{3:D3}ms",
-                            t.Hours,
+                            (int)t.TotalHours,
                             t.Minutes,
                             t.Seconds,
                             t.Milliseconds);
@@ -415,33 +428,54 @@ namespace X_Live_SD_Splitter
                 MessageBox.Show("No Channels Selected");
                 return;
             }
+            if (fileList.Items.Count < 1)
+            {
+                MessageBox.Show("No WAV files found to process.");
+                return;
+            }
+            if ((ulong)totalFrames * 3UL + 36UL > uint.MaxValue)
+            {
+                MessageBox.Show("Total output size per channel exceeds the 4 GB standard WAV limit.", "Output Too Large", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             if (outputFolderOpener.ShowDialog() != DialogResult.OK)
                 return;
-            string p = outputFolderOpener.SelectedPath; //System.IO.Path.GetDirectoryName(sdCard1.FileName);
+            string p = outputFolderOpener.SelectedPath;
             ObjectDelegate del = new ObjectDelegate(writeLog);
             del.Invoke(DateTime.Now + " Saving to " + p);
 
-            /*
-            Thread DoItThread = new Thread(() =>
+            var selectedChannels = new List<ChannelTarget>(channelList.CheckedIndices.Count);
+            foreach (int cl in channelList.CheckedIndices)
             {
-                DoIt(p,del);
-            });
-            */
+                string rawName = channelList.Items[cl].ToString();
+                selectedChannels.Add(new ChannelTarget
+                {
+                    Index = cl,
+                    FileName = SanitizeFileName(rawName, "Channel " + (cl + 1).ToString("D2")) + ".wav"
+                });
+            }
+
+            var files = new string[fileList.Items.Count];
+            for (int i = 0; i < fileList.Items.Count; i++)
+                files[i] = fileList.Items[i].ToString();
+
+            var job = new SplitJob
+            {
+                OutputDirectory = p,
+                Files = files,
+                Channels = selectedChannels.ToArray(),
+                BufferSeconds = (int)bufferSeconds.Value,
+                SampleRate = bitRate1,
+                ChannelCount = channels1,
+                TotalFrames = totalFrames
+            };
+
             bw = new BackgroundWorker();
             bw.WorkerReportsProgress = true;
-            //bw.
-            //bw.RunWorkerCompleted += Bw_RunWorkerCompleted; //DoIt_Done();
+            bw.RunWorkerCompleted += Bw_RunWorkerCompleted;
+            bw.ProgressChanged += Bw_Update1;
+            bw.DoWork += (obj, e) => DoIt(obj, e, job, del);
 
-            if (!bwInit)
-            {
-                bw.RunWorkerCompleted += Bw_RunWorkerCompleted;
-                bw.ProgressChanged += Bw_Update1;
-                bw.DoWork += (obj, e) => DoIt(obj, e, p, del);
-                bwInit = true;
-            }
-            //bw.ProgressChanged += Bw_Update1;
-            //object d = new{ p, del };
-            //DoItThread.
             btnAddCard.Enabled = false;
             btnValidate.Enabled = false;
             btnProcess.Enabled = false;
@@ -451,16 +485,14 @@ namespace X_Live_SD_Splitter
                 pf = new progressForm();
             pf.Show();
             bw.RunWorkerAsync();
-            //DoItThread.Start();
         }
 
 
         private void Bw_Update1(object sender, ProgressChangedEventArgs s)
         {
-            int a = s.ProgressPercentage;
             Bwu z = s.UserState as Bwu;
-            Bw_Update(z.Flag, z.s, z.i1, z.i2);
-
+            if (z != null)
+                Bw_Update(z.Flag, z.s, z.i1, z.i2);
         }
 
         private void Bw_Update(int Flag, string s, int i1 = -1, int i2 = -1)
@@ -498,134 +530,132 @@ namespace X_Live_SD_Splitter
         private void Bw_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
         {
             DoIt_Done();
-            //throw new NotImplementedException();
-        }
-        /*        private void DoIt_Updated(int file,float percent)
-                {
-                   // progressForm.
-                    //throw new NotImplementedException();
-                }
-        */
-        void DoIt(object sender, DoWorkEventArgs e, string p, object obj)
-        {
-
-            ObjectDelegate del = (ObjectDelegate)obj;
-
-
-            // riff + totallen-8 + wav + 4 * totalframes 
-            //totallen x-38
-            //uint dataLen = totalFrames * 4;
-            uint dataLen = totalFrames * 3; //test 24 bit mode
-            uint totalLen = dataLen + 38;
-            bufferFact = (int)bufferSeconds.Value * (int)bitRate1;
-            bufferIter = (int)bitRate1;
-
-            //0x80, 0xBB, 0x00, 0x00
-            //byte[] wav2 = new byte[] { 0x00, 0xDC, 0x05, 0x00, 0x04, 0x00, 0x20, 0x00, 0x64, 0x61, 0x74, 0x61 };
-
-            BinaryWriter[] bwa = new BinaryWriter[32];
-
-            bool stat = false ;
-            foreach (int cl in channelList.CheckedIndices)
+            if (e.Error != null)
             {
-                if (File.Exists(p + "\\" + channelList.Items[cl] + ".wav"))
-                {
-                    Console.WriteLine(p + "\\" + channelList.Items[cl] + ".wav File Exists....");
-                    continue;
-                }
-                bwa[cl] = new BinaryWriter(File.OpenWrite(p + "\\" + channelList.Items[cl] + ".wav"));
-                stat = true;
+                writeLog(DateTime.Now + " Error: " + e.Error.Message);
+                MessageBox.Show("An error occurred while splitting:\n" + e.Error.Message, "Split Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
 
-            if (stat)
+        void DoIt(object sender, DoWorkEventArgs e, SplitJob job, ObjectDelegate del)
+        {
+            BackgroundWorker worker = (BackgroundWorker)sender;
+
+            uint dataLen = job.TotalFrames * 3; // 24-bit mono PCM
+            uint totalLen = dataLen + 36;       // RIFF chunk size = file size - 8
+            int bufferFrames = Math.Max(1, job.BufferSeconds * (int)job.SampleRate);
+            int frameSize = job.ChannelCount * 4;
+
+            var writers = new List<KeyValuePair<int, BinaryWriter>>(job.Channels.Length);
+            const int outBufferSize = 64 * 1024;
+
+            try
             {
-                foreach (BinaryWriter b in bwa)
+                foreach (ChannelTarget ch in job.Channels)
                 {
-                    if (b == null)
+                    string outPath = Path.Combine(job.OutputDirectory, ch.FileName);
+                    if (File.Exists(outPath))
+                    {
+                        del.Invoke(DateTime.Now + " Skipped existing file -> " + outPath);
                         continue;
-                    Write_Wav_Header(b, bitRate1, totalLen, dataLen);
+                    }
+                    var outStream = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, outBufferSize);
+                    writers.Add(new KeyValuePair<int, BinaryWriter>(ch.Index, new BinaryWriter(outStream)));
                 }
 
-                int tick = 0;
-                bw.ReportProgress(0, new Bwu(2, "", tick++, fileList.Items.Count));
-                foreach (string f in fileList.Items)
+                if (writers.Count > 0)
                 {
-                    bw.ReportProgress(0, new Bwu(2, f, -1, -1));
-                    uint i;
-                    // Use a large buffer and SequentialScan for much faster sequential reads
-                    const int fileStreamBufferSize = 256 * 1024; // 256 KB read buffer
-                    using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read, fileStreamBufferSize, FileOptions.SequentialScan))
-                    using (BinaryReader br = new BinaryReader(fs))
+                    foreach (var pair in writers)
                     {
-                        br.ReadBytes(32760);
-                        string head = br.ReadChars(4).ToString();
-                        uint dataChunk = br.ReadUInt32(); //read the datasize chunk
-                        i = dataChunk / ((uint)channels1 * 4); // 4 32bit samples per channel
-                        del.Invoke(DateTime.Now + " Processing->" + f);
-                        int frameSize = channels1 * 4;
-                        byte[] intBuf = new byte[bufferFact * 3]; // 24 bit per sample
+                        Write_Wav_Header(pair.Value, job.SampleRate, totalLen, dataLen);
+                    }
 
-                        for (uint r = 0; r < i; r += (uint)bufferFact)
+                    byte[] block = new byte[bufferFrames * frameSize];
+                    byte[] intBuf = new byte[bufferFrames * 3]; // 24-bit per sample
+
+                    int tick = 0;
+                    worker.ReportProgress(0, new Bwu(2, "", tick++, job.Files.Length));
+                    foreach (string f in job.Files)
+                    {
+                        worker.ReportProgress(0, new Bwu(2, f, -1, -1));
+                        const int fileStreamBufferSize = 256 * 1024;
+                        using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read, fileStreamBufferSize, FileOptions.SequentialScan))
+                        using (BinaryReader br = new BinaryReader(fs))
                         {
-                            int toRead = (int)Math.Min(bufferFact, i - r);
-                            // One bulk read instead of thousands of tiny ReadBytes(channelSize) calls
-                            byte[] block = br.ReadBytes(toRead * frameSize);
-                            if (block.Length == 0) break;
+                            br.ReadBytes(32760);
+                            string head = new string(br.ReadChars(4));
+                            uint dataChunk = br.ReadUInt32(); // read the data chunk size
+                            uint totalFileFrames = dataChunk / (uint)frameSize;
+                            del.Invoke(DateTime.Now + " Processing->" + f);
 
-                            foreach (int cl in channelList.CheckedIndices)
+                            for (uint r = 0; r < totalFileFrames; r += (uint)bufferFrames)
                             {
-                                int srcOffset = 1 + cl * 4; // skip low byte, take 3 bytes per channel
-                                for (int xy = 0; xy < toRead; xy++)
+                                int toRead = (int)Math.Min(bufferFrames, totalFileFrames - r);
+                                int bytesNeeded = toRead * frameSize;
+                                int bytesRead = 0;
+                                while (bytesRead < bytesNeeded)
                                 {
-                                    int off = xy * frameSize + srcOffset;
-                                    intBuf[xy * 3] = block[off];
-                                    intBuf[xy * 3 + 1] = block[off + 1];
-                                    intBuf[xy * 3 + 2] = block[off + 2];
+                                    int n = fs.Read(block, bytesRead, bytesNeeded - bytesRead);
+                                    if (n == 0) break;
+                                    bytesRead += n;
                                 }
-                                bwa[cl].Write(intBuf, 0, toRead * 3);
+                                int framesRead = bytesRead / frameSize;
+                                if (framesRead == 0) break;
+
+                                foreach (var pair in writers)
+                                {
+                                    int srcOffset = 1 + pair.Key * 4; // skip low byte, take 3 bytes per channel
+                                    for (int xy = 0; xy < framesRead; xy++)
+                                    {
+                                        int off = xy * frameSize + srcOffset;
+                                        intBuf[xy * 3] = block[off];
+                                        intBuf[xy * 3 + 1] = block[off + 1];
+                                        intBuf[xy * 3 + 2] = block[off + 2];
+                                    }
+                                    pair.Value.Write(intBuf, 0, framesRead * 3);
+                                }
+
+                                worker.ReportProgress(0, new Bwu(1, (r + framesRead) + " of " + totalFileFrames, (int)(r + framesRead), (int)totalFileFrames));
                             }
 
-                            bw.ReportProgress(0, new Bwu(1, r + toRead + " of " + i, (int)(r + toRead), (int)i));
+                            worker.ReportProgress(0, new Bwu(1, totalFileFrames + " of " + totalFileFrames, (int)totalFileFrames, -1));
                         }
+                        worker.ReportProgress(0, new Bwu(2, tick + " of " + job.Files.Length, tick++, -1));
+                        del.Invoke(DateTime.Now + " Complete->" + f);
                     }
-                    bw.ReportProgress(0, new Bwu(1, i + " of " + i, (int)i, -1));
-                    bw.ReportProgress(0, new Bwu(2, tick + " of " + fileList.Items.Count, tick++, -1));
-                    del.Invoke(DateTime.Now + " Complete->" + f);
                 }
-                // Fin .. Let's clean up
-
-
-                foreach (int cl in channelList.CheckedIndices)
+            }
+            finally
+            {
+                foreach (var pair in writers)
                 {
-                    bwa[cl].Close();
-                    try
-                    {
-                        bwa[cl].Dispose();
-                        bwa[cl] = null;
-                    }
-                    catch (Exception E)
-                    {
-                        MessageBox.Show(E.Message);
-                    }
+                    if (pair.Value != null)
+                        pair.Value.Dispose();
                 }
-                for (int tik = 0; tik < bwa.Length; tik++)
-                    bwa[tik] = null;
-                bwa = null;
             }
             del.Invoke(DateTime.Now + " Splitting Complete!");
-            Thread.Sleep(1000);
         }
 
-        private void Write_Wav_Header(BinaryWriter b, uint br, uint totalLen, uint dataLen)
+        private void Write_Wav_Header(BinaryWriter b, uint sampleRate, uint totalLen, uint dataLen)
         {
-            byte[] riff = new byte[] { 0x52, 0x49, 0x46, 0x46 };
-            byte[] wav = new byte[] { 0x57, 0x41, 0x56, 0x45, 0x66, 0x6D, 0x74, 0x20, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00 };
-            byte[] wav2 = new byte[] { 0x00, 0xDC, 0x05, 0x00, 0x03, 0x00, 0x18, 0x00, 0x64, 0x61, 0x74, 0x61 }; //test 24 bit
+            const ushort numChannels = 1;
+            const ushort bitsPerSample = 24;
+            const ushort blockAlign = numChannels * (bitsPerSample / 8);
+            uint byteRate = sampleRate * blockAlign;
+
+            byte[] riff = new byte[] { 0x52, 0x49, 0x46, 0x46 }; // "RIFF"
+            byte[] waveFmt = new byte[] { 0x57, 0x41, 0x56, 0x45, 0x66, 0x6D, 0x74, 0x20, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00 }; // "WAVEfmt " + size(16) + PCM(1)
+            byte[] dataTag = new byte[] { 0x64, 0x61, 0x74, 0x61 }; // "data"
+
             b.Write(riff);
             b.Write(totalLen);
-            b.Write(wav);
-            b.Write(bitRate1);
-            b.Write(wav2);
+            b.Write(waveFmt);
+            b.Write(numChannels);
+            b.Write(sampleRate);
+            b.Write(byteRate);
+            b.Write(blockAlign);
+            b.Write(bitsPerSample);
+            b.Write(dataTag);
             b.Write(dataLen);
         }
 
@@ -737,15 +767,8 @@ namespace X_Live_SD_Splitter
             btnProcess.Enabled = true;
             btnCheckAllChannels.Enabled = true;
             btnClearAllChannels.Enabled = true;
-            pf.Close();
-            string p = outputFolderOpener.SelectedPath; //System.IO.Path.GetDirectoryName(sdCard1.FileName);
-            ObjectDelegate del = new ObjectDelegate(writeLog);
-            {
-                bw.RunWorkerCompleted -= Bw_RunWorkerCompleted;
-                bw.ProgressChanged -= Bw_Update1;
-                bw.DoWork -= (obj, e) => DoIt(obj, e, p, del);
-                bwInit = false;
-            }
+            if (pf != null && !pf.IsDisposed)
+                pf.Close();
         }
 
         private void lblBufferSeconds_Click(object sender, EventArgs e)

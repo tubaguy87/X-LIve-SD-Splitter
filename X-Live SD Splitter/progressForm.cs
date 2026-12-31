@@ -11,23 +11,37 @@ namespace X_Live_SD_Splitter
             InitializeComponent();
         }
 
+        private static void SetBarValue(ProgressBar bar, int value)
+        {
+            if (value < bar.Minimum)
+                bar.Value = bar.Minimum;
+            else if (value > bar.Maximum)
+                bar.Value = bar.Maximum;
+            else
+                bar.Value = value;
+        }
+
+        private static void SetBarValue(ProgressBar bar, int value, int maximum)
+        {
+            bar.Maximum = maximum < bar.Minimum ? bar.Minimum : maximum;
+            SetBarValue(bar, value);
+        }
+
         public void SetBar1(int v)
         {
-            progressBarCurrentFile.Value = v;
+            SetBarValue(progressBarCurrentFile, v);
         }
         public void SetBar1(int v, int x)
         {
-            progressBarCurrentFile.Maximum = x;
-            progressBarCurrentFile.Value = v;
+            SetBarValue(progressBarCurrentFile, v, x);
         }
         public void SetBar2(int v)
         {
-            progressBarOverall.Value = v;
+            SetBarValue(progressBarOverall, v);
         }
         public void SetBar2(int v, int x)
         {
-            progressBarOverall.Maximum = x;
-            progressBarOverall.Value = v;
+            SetBarValue(progressBarOverall, v, x);
         }
 
         public void SetText1 (string s)
