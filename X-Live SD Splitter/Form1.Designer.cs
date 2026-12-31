@@ -56,6 +56,7 @@ namespace X_Live_SD_Splitter
             this.summaryTextBox = new System.Windows.Forms.TextBox();
             this.btnProcess = new System.Windows.Forms.Button();
             this.btnValidate = new System.Windows.Forms.Button();
+            this.btnImportX32 = new System.Windows.Forms.Button();
             this.btnAddCard = new System.Windows.Forms.Button();
             this.btnRemoveCard = new System.Windows.Forms.Button();
             this.btnClearAllChannels = new System.Windows.Forms.Button();
@@ -260,6 +261,7 @@ namespace X_Live_SD_Splitter
             this.toolbarPanel.Controls.Add(this.summaryTextBox);
             this.toolbarPanel.Controls.Add(this.btnProcess);
             this.toolbarPanel.Controls.Add(this.btnValidate);
+            this.toolbarPanel.Controls.Add(this.btnImportX32);
             this.toolbarPanel.Controls.Add(this.btnRemoveCard);
             this.toolbarPanel.Controls.Add(this.btnAddCard);
             this.toolbarPanel.Location = new System.Drawing.Point(0, 0);
@@ -315,12 +317,23 @@ namespace X_Live_SD_Splitter
             // chkStereoPairs
             // 
             this.chkStereoPairs.AutoSize = true;
-            this.chkStereoPairs.Location = new System.Drawing.Point(476, 51);
+            this.chkStereoPairs.Location = new System.Drawing.Point(468, 51);
             this.chkStereoPairs.Name = "chkStereoPairs";
             this.chkStereoPairs.Size = new System.Drawing.Size(113, 17);
             this.chkStereoPairs.TabIndex = 18;
             this.chkStereoPairs.Text = "Combine L/R Pairs";
             this.chkStereoPairs.UseVisualStyleBackColor = true;
+            // 
+            // btnImportX32
+            // 
+            this.btnImportX32.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnImportX32.Location = new System.Drawing.Point(669, 47);
+            this.btnImportX32.Name = "btnImportX32";
+            this.btnImportX32.Size = new System.Drawing.Size(79, 23);
+            this.btnImportX32.TabIndex = 7;
+            this.btnImportX32.Text = "Import X32";
+            this.btnImportX32.UseVisualStyleBackColor = true;
+            this.btnImportX32.Click += new System.EventHandler(this.btnImportX32_Click);
             // 
             // summaryTextBox
             // 
@@ -338,7 +351,7 @@ namespace X_Live_SD_Splitter
             this.btnProcess.Location = new System.Drawing.Point(754, 47);
             this.btnProcess.Name = "btnProcess";
             this.btnProcess.Size = new System.Drawing.Size(75, 23);
-            this.btnProcess.TabIndex = 7;
+            this.btnProcess.TabIndex = 8;
             this.btnProcess.Text = "Process";
             this.btnProcess.UseVisualStyleBackColor = true;
             this.btnProcess.Click += new System.EventHandler(this.btnProcess_Click);
@@ -346,7 +359,7 @@ namespace X_Live_SD_Splitter
             // btnValidate
             // 
             this.btnValidate.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnValidate.Location = new System.Drawing.Point(673, 47);
+            this.btnValidate.Location = new System.Drawing.Point(588, 47);
             this.btnValidate.Name = "btnValidate";
             this.btnValidate.Size = new System.Drawing.Size(75, 23);
             this.btnValidate.TabIndex = 6;
@@ -495,6 +508,7 @@ namespace X_Live_SD_Splitter
         private System.Windows.Forms.TextBox summaryTextBox;
         private System.Windows.Forms.Button btnProcess;
         private System.Windows.Forms.Button btnValidate;
+        private System.Windows.Forms.Button btnImportX32;
         private System.Windows.Forms.Button btnAddCard;
         private System.Windows.Forms.Button btnRemoveCard;
         private System.Windows.Forms.TextBox logBox;

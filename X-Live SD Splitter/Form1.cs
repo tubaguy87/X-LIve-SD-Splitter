@@ -17,7 +17,7 @@ namespace X_Live_SD_Splitter
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             DateTime buildTime = new DateTime(2000, 1, 1).AddDays(version.Build).AddSeconds(version.Revision * 2);
             Text = string.Format("XLive SD Splitter  v{0}.{1}.{2}-{3} ({4:yyyy-MM-dd HH:mm})", version.Major, version.Minor, version.Build, version.Revision, buildTime);
-            LoadLastDirectories(out lastCardDir, out lastOutputDir);
+            LoadLastDirectories(out lastCardDir, out lastOutputDir, out lastSceneDir);
             cmbProjectExport.SelectedIndex = 1; // Default: Reaper (.rpp)
             cmbSessionMode.SelectedIndex = 1;   // Default: Combine (subfolder)
             RefreshPresetList();
@@ -60,10 +60,11 @@ namespace X_Live_SD_Splitter
             return Path.Combine(GetAppDataDirectory(), "lastdirs.txt");
         }
 
-        private static void LoadLastDirectories(out string lastCardDir, out string lastOutputDir)
+        private static void LoadLastDirectories(out string lastCardDir, out string lastOutputDir, out string lastSceneDir)
         {
             lastCardDir = null;
             lastOutputDir = null;
+            lastSceneDir = null;
             try
             {
                 string file = GetLastDirsFilePath();
@@ -73,20 +74,23 @@ namespace X_Live_SD_Splitter
                     lastCardDir = lines[0];
                 if (lines.Length > 1 && Directory.Exists(lines[1]))
                     lastOutputDir = lines[1];
+                if (lines.Length > 2 && Directory.Exists(lines[2]))
+                    lastSceneDir = lines[2];
             }
             catch
             {
             }
         }
 
-        private static void SaveLastDirectories(string lastCardDir, string lastOutputDir)
+        private static void SaveLastDirectories(string lastCardDir, string lastOutputDir, string lastSceneDir)
         {
             try
             {
                 File.WriteAllLines(GetLastDirsFilePath(), new string[]
                 {
                     lastCardDir ?? "",
-                    lastOutputDir ?? ""
+                    lastOutputDir ?? "",
+                    lastSceneDir ?? ""
                 });
             }
             catch
@@ -124,17 +128,19 @@ namespace X_Live_SD_Splitter
                 MessageBox.Show("No channels in the list. Run Validate first.", "Save Preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            string name = Microsoft.VisualBasic.Interaction.InputBox("Enter a name for this channel preset:", "Save Preset", "My Preset", -1, -1);
+            string defaultName = !string.IsNullOrWhiteSpace(lastImportedSceneName) ? lastImportedSceneName : "My Preset";
+            string name = PromptTextAtEnd("Enter a name for this channel preset:", "Save Preset", defaultName);
             if (string.IsNullOrWhiteSpace(name))
                 return;
             string safeName = SanitizeFileName(name, "Preset");
             string dir = GetPresetDirectory();
             string filePath = Path.Combine(dir, safeName + ".txt");
-            var lines = new List<string>();
+            var lines = new List<string>(channelList.Items.Count);
             for (int i = 0; i < channelList.Items.Count; i++)
             {
-                if (channelList.GetItemChecked(i))
-                    lines.Add(channelList.Items[i].ToString());
+                string isChecked = channelList.GetItemChecked(i) ? "1" : "0";
+                string chName = (channelList.Items[i].ToString() ?? "").Replace('\t', ' ');
+                lines.Add(string.Format("{0}\t{1}\t{2}", i, isChecked, chName));
             }
             File.WriteAllLines(filePath, lines.ToArray());
             RefreshPresetList();
@@ -172,9 +178,25 @@ namespace X_Live_SD_Splitter
                 channelList.SetItemChecked(i, false);
             foreach (string line in lines)
             {
-                string trimmed = line.Trim();
-                if (trimmed.Length == 0)
+                if (string.IsNullOrWhiteSpace(line))
                     continue;
+
+                // New format: <index>\t<1|0>\t<channelName>
+                string[] parts = line.Split(new char[] { '\t' }, 3);
+                int idx;
+                if (parts.Length == 3 && int.TryParse(parts[0], out idx) && (parts[1] == "0" || parts[1] == "1"))
+                {
+                    if (idx >= 0 && idx < channelList.Items.Count)
+                    {
+                        if (!string.IsNullOrEmpty(parts[2]))
+                            channelList.Items[idx] = parts[2];
+                        channelList.SetItemChecked(idx, parts[1] == "1");
+                    }
+                    continue;
+                }
+
+                // Legacy format fallback: checked channel name or numeric index per line
+                string trimmed = line.Trim();
                 bool matched = false;
                 for (int i = 0; i < channelList.Items.Count; i++)
                 {
@@ -187,7 +209,6 @@ namespace X_Live_SD_Splitter
                 }
                 if (!matched)
                 {
-                    int idx;
                     if (int.TryParse(trimmed, out idx) && idx >= 0 && idx < channelList.Items.Count)
                         channelList.SetItemChecked(idx, true);
                 }
@@ -351,6 +372,9 @@ namespace X_Live_SD_Splitter
         private delegate void ObjectDelegate(object obj);
         private string lastCardDir;
         private string lastOutputDir;
+        private string lastSceneDir;
+        private string pendingScenePath;
+        private string lastImportedSceneName;
         public static string Hexify(int x)
         {
             return x >= 0 ? x.ToString("X2") : "";
@@ -370,7 +394,7 @@ namespace X_Live_SD_Splitter
             if (AddCardFromFile(sdCardOpener.FileName))
             {
                 lastCardDir = Path.GetDirectoryName(sdCardOpener.FileName);
-                SaveLastDirectories(lastCardDir, lastOutputDir);
+                SaveLastDirectories(lastCardDir, lastOutputDir, lastSceneDir);
             }
             else
             {
@@ -509,12 +533,23 @@ namespace X_Live_SD_Splitter
             }
 
             var toAdd = new List<string>();
+            string droppedScene = null;
+            string droppedSceneFolder = null;
             foreach (string path in paths)
             {
                 if (string.IsNullOrWhiteSpace(path)) continue;
-                if (File.Exists(path) && string.Equals(Path.GetExtension(path), ".bin", StringComparison.OrdinalIgnoreCase))
+                if (File.Exists(path))
                 {
-                    toAdd.Add(path);
+                    string ext = Path.GetExtension(path);
+                    if (string.Equals(ext, ".bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        toAdd.Add(path);
+                    }
+                    else if (string.Equals(ext, ".scn", StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(ext, ".bak", StringComparison.OrdinalIgnoreCase))
+                    {
+                        droppedScene = path;
+                    }
                 }
                 else if (Directory.Exists(path))
                 {
@@ -527,14 +562,25 @@ namespace X_Live_SD_Splitter
                     {
                         string xliveDir = Path.Combine(path, "X_LIVE");
                         string searchRoot = Directory.Exists(xliveDir) ? xliveDir : path;
+                        bool foundAnyBin = false;
                         try
                         {
                             string[] found = Directory.GetFiles(searchRoot, "SE_LOG.BIN", SearchOption.AllDirectories);
-                            Array.Sort(found, StringComparer.OrdinalIgnoreCase);
-                            toAdd.AddRange(found);
+                            if (found.Length > 0)
+                            {
+                                Array.Sort(found, StringComparer.OrdinalIgnoreCase);
+                                toAdd.AddRange(found);
+                                foundAnyBin = true;
+                            }
                         }
                         catch
                         {
+                        }
+                        if (!foundAnyBin)
+                        {
+                            var scenes = X32SceneParser.ScanFolder(path);
+                            if (scenes.Count > 0)
+                                droppedSceneFolder = path;
                         }
                     }
                 }
@@ -557,10 +603,29 @@ namespace X_Live_SD_Splitter
             if (added > 0)
             {
                 SortCardsByTimestamp();
-                SaveLastDirectories(lastCardDir, lastOutputDir);
+                SaveLastDirectories(lastCardDir, lastOutputDir, lastSceneDir);
             }
-            if (added == 0 && paths.Length > 0)
-                MessageBox.Show("No new valid session files (.bin / SE_LOG.BIN) were found.", "Drag and drop", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            if (droppedScene != null)
+            {
+                if (channelList.Items.Count > 0)
+                {
+                    ApplyX32Scene(droppedScene);
+                }
+                else
+                {
+                    pendingScenePath = droppedScene;
+                    writeLog(DateTime.Now + " Queued X32 scene (will apply after Validate): " + Path.GetFileName(droppedScene));
+                }
+            }
+            else if (droppedSceneFolder != null)
+            {
+                ImportX32FromFolder(droppedSceneFolder);
+            }
+            else if (added == 0 && paths.Length > 0)
+            {
+                MessageBox.Show("No new valid session files (.bin / SE_LOG.BIN) or X32 scenes (.scn / .bak) were found.", "Drag and drop", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
 
@@ -655,6 +720,180 @@ namespace X_Live_SD_Splitter
                             t.Milliseconds);
             summaryTextBox.Text = "Total Frames: " + totalFrames + " Total Time: " + answer;
             isValidated = true;
+            if (!string.IsNullOrEmpty(pendingScenePath) && File.Exists(pendingScenePath))
+            {
+                string sceneToApply = pendingScenePath;
+                pendingScenePath = null;
+                ApplyX32Scene(sceneToApply);
+            }
+        }
+
+        private void btnImportX32_Click(object sender, EventArgs e)
+        {
+            if (channelList.Items.Count == 0)
+            {
+                MessageBox.Show("No channels in the list. Run Validate first.", "Import X32 Scene", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (var dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "Select an X32/M32 backup folder (or Show_Scenes_Snippets folder)";
+                if (!string.IsNullOrEmpty(lastSceneDir) && Directory.Exists(lastSceneDir))
+                    dlg.SelectedPath = lastSceneDir;
+                if (dlg.ShowDialog(this) != DialogResult.OK)
+                    return;
+                ImportX32FromFolder(dlg.SelectedPath);
+            }
+        }
+
+        private void ImportX32FromFolder(string folderPath)
+        {
+            List<X32SceneSummary> scenes = X32SceneParser.ScanFolder(folderPath);
+            if (scenes.Count == 0)
+            {
+                MessageBox.Show("No X32 scene (.scn) or console.bak files were found in:\n" + folderPath, "Import X32 Scene", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            lastSceneDir = folderPath;
+            SaveLastDirectories(lastCardDir, lastOutputDir, lastSceneDir);
+
+            string chosenFile;
+            if (scenes.Count == 1)
+            {
+                chosenFile = scenes[0].FilePath;
+            }
+            else
+            {
+                chosenFile = ShowX32ScenePicker(scenes);
+                if (string.IsNullOrEmpty(chosenFile))
+                    return;
+            }
+
+            if (channelList.Items.Count > 0)
+            {
+                ApplyX32Scene(chosenFile);
+            }
+            else
+            {
+                pendingScenePath = chosenFile;
+                writeLog(DateTime.Now + " Queued X32 scene (will apply after Validate): " + Path.GetFileName(chosenFile));
+            }
+        }
+
+        private string ShowX32ScenePicker(List<X32SceneSummary> scenes)
+        {
+            using (var form = new Form())
+            using (var lblFilter = new Label())
+            using (var txtFilter = new TextBox())
+            using (var listView = new ListView())
+            using (var btnOk = new Button())
+            using (var btnCancel = new Button())
+            {
+                form.Text = string.Format("Select X32 Scene ({0} found)", scenes.Count);
+                form.StartPosition = FormStartPosition.CenterParent;
+                form.ClientSize = new System.Drawing.Size(680, 420);
+                form.MinimumSize = new System.Drawing.Size(480, 300);
+
+                lblFilter.AutoSize = true;
+                lblFilter.Location = new System.Drawing.Point(12, 14);
+                lblFilter.Text = "Filter:";
+
+                txtFilter.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                txtFilter.Location = new System.Drawing.Point(54, 11);
+                txtFilter.Size = new System.Drawing.Size(614, 20);
+
+                listView.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                listView.Location = new System.Drawing.Point(12, 39);
+                listView.Size = new System.Drawing.Size(656, 332);
+                listView.View = View.Details;
+                listView.FullRowSelect = true;
+                listView.MultiSelect = false;
+                listView.HideSelection = false;
+                listView.GridLines = true;
+                listView.Columns.Add("Scene Name", 190);
+                listView.Columns.Add("Notes", 160);
+                listView.Columns.Add("Backup Folder", 185);
+                listView.Columns.Add("File", 110);
+
+                btnOk.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+                btnOk.Text = "Import";
+                btnOk.DialogResult = DialogResult.OK;
+                btnOk.Location = new System.Drawing.Point(512, 382);
+                btnOk.Size = new System.Drawing.Size(75, 25);
+
+                btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+                btnCancel.Text = "Cancel";
+                btnCancel.DialogResult = DialogResult.Cancel;
+                btnCancel.Location = new System.Drawing.Point(593, 382);
+                btnCancel.Size = new System.Drawing.Size(75, 25);
+
+                Action populate = () =>
+                {
+                    string q = (txtFilter.Text ?? "").Trim();
+                    listView.BeginUpdate();
+                    listView.Items.Clear();
+                    foreach (X32SceneSummary s in scenes)
+                    {
+                        if (q.Length > 0
+                            && s.SceneName.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
+                            && s.Notes.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
+                            && s.FolderLabel.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
+                            && s.FileName.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            continue;
+                        }
+                        var item = new ListViewItem(s.SceneName);
+                        item.SubItems.Add(s.Notes);
+                        item.SubItems.Add(s.FolderLabel);
+                        item.SubItems.Add(s.FileName);
+                        item.Tag = s.FilePath;
+                        listView.Items.Add(item);
+                    }
+                    if (listView.Items.Count > 0)
+                        listView.Items[0].Selected = true;
+                    listView.EndUpdate();
+                };
+
+                txtFilter.TextChanged += (s, ev) => populate();
+                listView.DoubleClick += (s, ev) =>
+                {
+                    if (listView.SelectedItems.Count > 0)
+                    {
+                        form.DialogResult = DialogResult.OK;
+                        form.Close();
+                    }
+                };
+
+                form.AcceptButton = btnOk;
+                form.CancelButton = btnCancel;
+                form.Controls.AddRange(new Control[] { lblFilter, txtFilter, listView, btnOk, btnCancel });
+                populate();
+
+                if (form.ShowDialog(this) == DialogResult.OK && listView.SelectedItems.Count > 0)
+                    return listView.SelectedItems[0].Tag as string;
+                return null;
+            }
+        }
+
+        private void ApplyX32Scene(string filePath)
+        {
+            try
+            {
+                X32SceneResult res = X32SceneParser.Parse(filePath);
+                if (!string.IsNullOrWhiteSpace(res.SceneName))
+                    lastImportedSceneName = res.SceneName;
+                int count = Math.Min(channelList.Items.Count, res.CardChannelNames.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    channelList.Items[i] = res.CardChannelNames[i];
+                }
+                writeLog(string.Format("{0} Imported X32 scene \"{1}\" ({2} named channels, CARD: {3})", DateTime.Now, res.SceneName, res.NamedChannelCount, res.CardRoutingSummary));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not parse X32 scene:\n" + ex.Message, "Import X32 Scene", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private static string StripLeadingChannelNumber(string name, out string prefix)
@@ -831,7 +1070,7 @@ namespace X_Live_SD_Splitter
                 return;
             string selectedRoot = outputFolderOpener.SelectedPath;
             lastOutputDir = selectedRoot;
-            SaveLastDirectories(lastCardDir, lastOutputDir);
+            SaveLastDirectories(lastCardDir, lastOutputDir, lastSceneDir);
 
             var subJobs = new List<SplitSubJob>();
             if (sessionMode == SessionOutputMode.SeparateFolders)
@@ -965,6 +1204,7 @@ namespace X_Live_SD_Splitter
 
             btnAddCard.Enabled = false;
             btnRemoveCard.Enabled = false;
+            btnImportX32.Enabled = false;
             btnValidate.Enabled = false;
             btnProcess.Enabled = false;
             btnCheckAllChannels.Enabled = false;
@@ -1621,6 +1861,7 @@ namespace X_Live_SD_Splitter
         {
             btnAddCard.Enabled = true;
             btnRemoveCard.Enabled = true;
+            btnImportX32.Enabled = true;
             btnValidate.Enabled = true;
             btnProcess.Enabled = true;
             btnCheckAllChannels.Enabled = true;
